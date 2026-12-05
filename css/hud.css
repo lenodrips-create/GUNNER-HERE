@@ -1,0 +1,210 @@
+/* In-game HUD. Design pixels match a 1672x941 layout; each corner group scales by --hk. */
+#hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; font-family: 'Exo 2', system-ui, sans-serif; user-select: none; }
+#hud.off { display: none; }
+#hud > [class^="h-"] { position: absolute; width: 0; height: 0; transform: scale(var(--hk, 1)); }
+#hud > [class^="h-"] > * { position: absolute; }
+.h-tl { left: 0; top: 0; transform-origin: 0 0 !important; }
+.h-tc { left: 50%; top: 0; transform-origin: 0 0 !important; }
+.h-tr { right: 0; top: 0; transform-origin: 100% 0 !important; }
+.h-r { right: 0; top: 50%; transform-origin: 100% 0 !important; }
+.h-bl { left: 0; bottom: 0; transform-origin: 0 100% !important; }
+.h-br { right: 0; bottom: 0; transform-origin: 100% 100% !important; }
+.frm { position: absolute; left: 0; top: 0; overflow: visible; filter: drop-shadow(0 6px 10px rgba(0,0,30,.35)); }
+.out-txt { -webkit-text-stroke: 9px #0b0b10; paint-order: stroke fill; }
+
+/* minimap */
+.mm { left: 18px; top: 52px; width: 318px; height: 318px; border-radius: 50%; background: #ff1f8f; box-shadow: 0 0 0 5px #0b0b10, 0 8px 18px rgba(0,0,30,.4); --mmR: 150px; }
+.mm canvas { position: absolute; left: 17px; top: 17px; width: 284px; height: 284px; border-radius: 50%; box-shadow: 0 0 0 5px #0b0b10; }
+.mm-arrow { position: absolute; left: 50%; top: 50%; width: 50px; height: 50px; margin: -25px 0 0 -25px; filter: drop-shadow(0 0 6px rgba(22,163,255,.8)); }
+.mm-n { position: absolute; left: 50%; top: 50%; width: 60px; height: 60px; margin: -30px 0 0 -30px; display: grid; place-items: center;
+  font: italic 900 56px/1 'Exo 2', sans-serif; color: #fff; -webkit-text-stroke: 9px #0b0b10; paint-order: stroke fill; }
+.mm-n.mm-s { font-size: 34px; -webkit-text-stroke-width: 7px; color: #e6ecff; }
+
+/* score + timer */
+.sc { left: -320px; top: 26px; width: 640px; height: 112px; }
+.sc svg { position: absolute; inset: 0; filter: drop-shadow(0 6px 10px rgba(0,0,30,.35)); }
+.sc span { position: absolute; top: 0; height: 106px; display: grid; place-items: center; color: #fff; font: italic 900 70px/1 'Exo 2', sans-serif;
+  -webkit-text-stroke: 9px #0b0b10; paint-order: stroke fill; }
+.sc-b { left: 40px; width: 150px; } .sc-p { left: 452px; width: 150px; }
+.sc-t { left: 180px; width: 280px; font-size: 56px !important; -webkit-text-stroke: 0 !important; text-shadow: 0 3px 0 #000; }
+.sc .pop { animation: pop2 .35s cubic-bezier(.3,1.8,.5,1); }
+
+/* kill feed */
+.feed { right: 18px; top: 86px; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; }
+.fr { position: relative; display: flex; align-items: center; gap: 16px; height: 56px; padding: 0 30px 0 34px; font: italic 800 32px/1 'Exo 2', sans-serif;
+  animation: feedIn .35s cubic-bezier(.2,1.3,.35,1) both; transition: opacity .4s, transform .4s; }
+.fr::before { content: ''; position: absolute; inset: 0; background: #15151f; border: 4px solid #0b0b10; border-radius: 8px; transform: skewX(-14deg); z-index: -1; box-shadow: 0 5px 10px rgba(0,0,30,.35); }
+.fr .t-blue { color: #16a8ff; } .fr .t-red { color: #ff2a4f; }
+.fr .fi { width: 72px; height: 40px; filter: drop-shadow(2px 0 0 #0b0b10) drop-shadow(-2px 0 0 #0b0b10) drop-shadow(0 2px 0 #0b0b10) drop-shadow(0 -2px 0 #0b0b10); }
+.fr.out { opacity: 0; transform: translateX(40px); }
+@keyframes feedIn { from { transform: translateX(60px); opacity: 0; } }
+
+/* equipment slot (one item) */
+.slot { right: 26px; top: 60px; width: 154px; height: 104px; }
+.slot-in { position: absolute; inset: 0; }
+.hud-slotgun { position: absolute; left: 24px; top: 16px; width: 112px; height: 72px; animation: nadeIdle 3s ease-in-out infinite; }
+@keyframes nadeIdle { 50% { transform: rotate(-5deg) translateY(-2px); } }
+.slot { transition: opacity .2s, scale .2s, translate .2s; }
+.slot:not(.sel) { opacity: .7; scale: .9; translate: 8px 0; }
+.slot { top: -58px; } .slot.s2 { top: 60px; } .slot.s3 { top: 178px; }
+.slot.sel .frm polygon:last-child { stroke: #ffd400; }
+.am.swapin .hud-gun, .am.swapin .am-name { animation: amSwap .4s cubic-bezier(.3,1.6,.5,1); }
+@keyframes amSwap { from { transform: translateY(30px) scale(.6); opacity: 0; } }
+.slot.pick { animation: slotPick .35s cubic-bezier(.3,1.8,.5,1); }
+@keyframes slotPick { 40% { transform: scale(1.14) translateX(-6px); } }
+.slot b { position: absolute; right: 24px; bottom: 12px; font: italic 900 40px/1 'Exo 2', sans-serif; color: #fff; -webkit-text-stroke: 7px #0b0b10; paint-order: stroke fill; }
+.slot i { position: absolute; left: 10px; top: 6px; font: italic 900 30px/1 'Exo 2', sans-serif; color: #fff; -webkit-text-stroke: 6px #0b0b10; paint-order: stroke fill; }
+
+/* health */
+.hp { left: 14px; bottom: 20px; width: 528px; height: 120px; }
+.hp-n { position: absolute; left: 34px; top: 22px; display: flex; align-items: center; gap: 4px; color: #fff; font: italic 900 66px/1 'Exo 2', sans-serif;
+  -webkit-text-stroke: 9px #0b0b10; paint-order: stroke fill; }
+.hp-n svg { width: 50px; height: 50px; }
+.hp-bar { position: absolute; left: 252px; top: 56px; display: flex; gap: 8px; }
+.hp-bar i { position: relative; width: 44px; height: 38px; transform: skewX(-18deg); background: #2a2a38; border: 4px solid #0b0b10; border-radius: 3px; overflow: hidden; }
+.hp-bar b { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: linear-gradient(#a6f02a, #7fd30c); box-shadow: inset 0 3px 0 rgba(255,255,255,.35); transition: width .25s ease; }
+.hp.low .hp-bar b { background: linear-gradient(#ff5a8e, #ff1f6a); }
+.hp.low .hp-n { animation: lowPulse .8s ease-in-out infinite; }
+.hp.hit { animation: shake .3s; }
+@keyframes lowPulse { 50% { color: #ff6aa8; transform: scale(1.04); } }
+@keyframes shake { 20% { transform: translate(-6px, 2px); } 40% { transform: translate(5px, -2px); } 60% { transform: translate(-3px, 1px); } }
+
+/* ammo */
+.am { right: 14px; bottom: 20px; width: 528px; height: 132px; }
+.am-n { position: absolute; left: 44px; top: 42px; display: flex; align-items: baseline; gap: 10px; color: #fff; font: italic 900 78px/1 'Exo 2', sans-serif;
+  -webkit-text-stroke: 9px #0b0b10; paint-order: stroke fill; }
+.am-n small { font-size: 48px; }
+.am-n b { display: inline-block; font-weight: 900; }
+.am-n b.pop { animation: pop2 .18s ease-out; }
+@keyframes pop2 { 40% { transform: scale(1.18); } }
+.am.low .am-n b { color: #ff3a9a; }
+.gi { object-fit: contain; -webkit-user-drag: none;
+  filter: drop-shadow(3px 0 0 #0b0b10) drop-shadow(-3px 0 0 #0b0b10) drop-shadow(0 3px 0 #0b0b10) drop-shadow(0 -3px 0 #0b0b10) drop-shadow(0 4px 0 rgba(0,0,0,.3)); }
+.hud-gun { position: absolute; right: 34px; top: 16px; width: 196px; height: 104px; }
+.am-name { position: absolute; right: 40px; top: -40px; font: italic 900 32px/1 'Exo 2', sans-serif; color: #fff; -webkit-text-stroke: 7px #0b0b10; paint-order: stroke fill; letter-spacing: .04em; }
+.am-rl { position: absolute; left: 44px; bottom: 16px; width: 200px; height: 8px; border-radius: 4px; background: #2a2a38; opacity: 0; transition: opacity .15s; }
+.am-rl b { display: block; height: 100%; width: 0; border-radius: 4px; background: #16a8ff; }
+.am.reloading .am-rl { opacity: 1; }
+.am.reloading .am-n { opacity: .55; }
+.am.reloading .hud-gun { animation: gunSpin .5s ease; }
+@keyframes gunSpin { 50% { transform: rotate(-14deg) translateY(4px); } }
+
+/* crosshair: a small plus. Arms nudge out with movement/recoil, a tiny twist on each shot, tightens when aiming */
+.xh { position: absolute; left: 50%; top: 50%; --sp: 0px; --k: max(.7, var(--hk, 1)); --t: calc(6px * var(--k)); --L: calc(11px * var(--k)); --g: calc(2px * var(--k));
+  transition: opacity .15s, scale .15s; }
+.xh i { position: absolute; background: #fff; border: calc(2px * var(--k)) solid #0b0b10; border-radius: calc(2px * var(--k)); box-sizing: content-box; }
+.xh .u, .xh .d { width: var(--t); height: var(--L); left: calc(var(--t) / -2 - 2px * var(--k)); }
+.xh .l, .xh .r { width: var(--L); height: var(--t); top: calc(var(--t) / -2 - 2px * var(--k)); }
+.xh .u { top: calc(-1 * var(--g) - var(--L) - var(--sp) - 4px * var(--k)); } .xh .d { top: calc(var(--g) + var(--sp)); }
+.xh .l { left: calc(-1 * var(--g) - var(--L) - var(--sp) - 4px * var(--k)); } .xh .r { left: calc(var(--g) + var(--sp)); }
+.xh .c { display: none; }
+.xh.aim { scale: .8; }
+.xh.fire { animation: xhFire .16s ease-out; }
+@keyframes xhFire { 40% { rotate: 12deg; } }
+.xh.pop { animation: xhPop .45s cubic-bezier(.3,1.8,.5,1); }
+@keyframes xhPop { from { scale: 0; rotate: -90deg; } }
+
+/* hitmarker (used when there is something to hit) */
+.hm { position: absolute; left: 50%; top: 50%; opacity: 0; }
+.hm i { position: absolute; width: 22px; height: 5px; background: #fff; border-radius: 3px; box-shadow: 0 0 0 2px #0b0b10; }
+.hm i:nth-child(1) { transform: translate(-30px,-30px) rotate(45deg); } .hm i:nth-child(2) { transform: translate(8px,-30px) rotate(-45deg); }
+.hm i:nth-child(3) { transform: translate(-30px,25px) rotate(-45deg); } .hm i:nth-child(4) { transform: translate(8px,25px) rotate(45deg); }
+.hm.kill i { background: #ff2a95; } .hm.head i { background: #ffd000; }
+.dmgn { position: absolute; left: calc(50% + 34px + var(--dx)); top: calc(50% - 44px); font: italic 900 30px/1 'Exo 2', sans-serif; color: #fff;
+  -webkit-text-stroke: 6px #0b0b10; paint-order: stroke fill; animation: dmgUp .7s cubic-bezier(.2,1.4,.4,1) forwards; }
+.dmgn.head { color: #ffd000; font-size: 38px; }
+@keyframes dmgUp { 0% { transform: scale(1.6); opacity: 0; } 15% { transform: scale(1); opacity: 1; } 100% { transform: translateY(-46px); opacity: 0; } }
+.elim.died b { color: #ff2a95; } .elim.died { color: #ffd6ec; }
+.hm.on { animation: hm .3s ease-out; }
+@keyframes hm { 0% { opacity: 1; transform: scale(1.3); } 100% { opacity: 0; transform: scale(1); } }
+
+/* eliminations: stacked under the crosshair */
+.elims { position: absolute; left: 0; right: 0; top: 68%; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.elim { font: italic 800 calc(34px * max(.7, var(--hk, 1)))/1.1 'Exo 2', sans-serif; color: #fff; -webkit-text-stroke: 6px #0b0b10; paint-order: stroke fill; animation: elimIn .4s cubic-bezier(.2,1.6,.35,1); }
+.elim b { color: #ff2a95; }
+@keyframes elimIn { from { transform: scale(1.6); opacity: 0; } }
+
+.hint { position: absolute; left: 50%; top: calc(50% + 90px); transform: translateX(-50%); font: italic 900 26px/1 'Exo 2', sans-serif; color: #ff3a9a;
+  -webkit-text-stroke: 6px #0b0b10; paint-order: stroke fill; opacity: 0; transition: opacity .2s; }
+.hint.on { opacity: 1; animation: hintPulse .9s ease-in-out infinite; }
+.hint kbd { font: inherit; color: #fff; }
+@keyframes hintPulse { 50% { transform: translateX(-50%) scale(1.08); } }
+
+.speed { position: absolute; inset: 0; opacity: 0; transition: opacity .2s;
+  background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,255,255,.0) 0deg 5deg, rgba(255,255,255,.5) 5.4deg, rgba(255,255,255,0) 5.8deg 11deg);
+  -webkit-mask: radial-gradient(ellipse at center, transparent 42%, #000 85%); mask: radial-gradient(ellipse at center, transparent 42%, #000 85%); animation: speedSpin 1.2s linear infinite; }
+@keyframes speedSpin { to { transform: rotate(4deg); } }
+.dmg { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(255,20,60,.55) 100%); }
+.dmg.on { animation: dmgFlash .6s ease-out; }
+@keyframes dmgFlash { 0% { opacity: 1; } 100% { opacity: 0; } }
+#hud.lowhp .dmg { opacity: .55; animation: lowVig 1s ease-in-out infinite; }
+@keyframes lowVig { 50% { opacity: .25; } }
+
+/* 3v3: players left on each side, under the score */
+.pips { top: 140px; width: 150px; display: flex; justify-content: center; gap: 10px; }
+.pips.pb { left: -280px; } .pips.pp { left: 132px; }
+.pips i { width: 30px; height: 30px; border: 4px solid #0b0b10; border-radius: 7px; transform: skewX(-12deg); box-shadow: 0 4px 8px rgba(0,0,30,.3); transition: background .2s, opacity .2s; }
+.pb i { background: #16a8ff; } .pp i { background: #ff2a4f; }
+.pips i.me { box-shadow: 0 0 0 3px #fff, 0 4px 8px rgba(0,0,30,.3); }
+.pips i.dead { background: #3a3a4a; opacity: .7; }
+.rnd { left: -100px; top: 140px; width: 200px; text-align: center; font: italic 900 26px/30px 'Exo 2', sans-serif; color: #fff; -webkit-text-stroke: 6px #0b0b10; paint-order: stroke fill; }
+
+/* name tags over heads (teammates show through walls) */
+.tags { position: absolute; inset: 0; overflow: hidden; }
+.tag { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; transform-origin: 50% 100%; will-change: transform; }
+.tag .tn { font: italic 900 24px/1 'Exo 2', sans-serif; color: #fff; -webkit-text-stroke: 6px #0b0b10; paint-order: stroke fill; white-space: nowrap; }
+.tag.blue .tn { color: #7fd2ff; } .tag.red .tn { color: #ff5a78; }
+.tag .tb { width: 74px; height: 9px; background: #0b0b10; border: 3px solid #0b0b10; border-radius: 5px; overflow: hidden; }
+.tag .tb i { display: block; height: 100%; border-radius: 2px; transition: width .15s; }
+.tag.blue .tb i { background: #16a8ff; } .tag.red .tb i { background: #ff2a4f; }
+.tag.blue .tn::before { content: ''; display: inline-block; width: 12px; height: 12px; margin: 0 6px 2px 0; background: #16a8ff; border: 3px solid #0b0b10; transform: rotate(45deg); }
+
+/* damage numbers over the target */
+.dn { position: absolute; left: 0; top: 0; font: italic 900 34px/1 'Exo 2', sans-serif; color: #fff; -webkit-text-stroke: 7px #0b0b10; paint-order: stroke fill; transform-origin: 50% 100%; white-space: nowrap; }
+.dn.head { color: #ffd000; } .dn.kill { color: #ff2daa; }
+.dn.pop { animation: dnPop .28s cubic-bezier(.3,1.9,.5,1); }
+@keyframes dnPop { from { font-size: 52px; } }
+
+/* hit direction: red arc + arrow around the crosshair */
+.dir { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.di { position: absolute; left: -100px; top: -100px; width: 200px; height: 200px; opacity: 0; }
+.di svg { width: 100%; height: 100%; overflow: visible; }
+.di .o { fill: none; stroke: #0b0b10; stroke-width: 15; stroke-linecap: round; }
+.di .f { fill: none; stroke: #ff2a4f; stroke-width: 8; stroke-linecap: round; }
+.di .a { fill: #ff2a4f; stroke: #0b0b10; stroke-width: 4; stroke-linejoin: round; paint-order: stroke fill; }
+.di.on svg { animation: diIn .25s ease-out; }
+@keyframes diIn { from { transform: scale(1.25); } }
+
+/* round result */
+.banner { position: absolute; left: 0; right: 0; top: 30%; display: flex; flex-direction: column; align-items: center; opacity: 0; transition: opacity .3s; }
+.banner.on { opacity: 1; }
+.banner b { font: italic 900 calc(96px * max(.6, var(--hk, 1)))/1 'Exo 2', sans-serif; color: #fff; -webkit-text-stroke: calc(14px * max(.6, var(--hk, 1))) #0b0b10; paint-order: stroke fill; }
+.banner.win b { color: #16a8ff; } .banner.lose b { color: #ff2a4f; } .banner.draw b { color: #ffd000; }
+.banner small { margin-top: 8px; font: italic 900 calc(44px * max(.6, var(--hk, 1)))/1 'Exo 2', sans-serif; color: #fff; -webkit-text-stroke: calc(8px * max(.6, var(--hk, 1))) #0b0b10; paint-order: stroke fill; }
+.banner.on b { animation: bannerIn .5s cubic-bezier(.2,1.6,.35,1); }
+@keyframes bannerIn { from { transform: scale(1.8); opacity: 0; } }
+
+/* spectating (third person): cyan tab, navy name plate with pink edge, yellow arrows, key strip */
+.h-bc { left: 50%; bottom: 0; transform-origin: 0 100% !important; }
+.spec { left: -330px; bottom: 30px; width: 660px; scale: .82; transform-origin: 50% 100%; display: none; flex-direction: column; align-items: center; pointer-events: auto; }
+#hud.spectating .spec { display: flex; }
+#hud.spectating .h-bl, #hud.spectating .h-br, #hud.spectating .h-r, #hud.spectating .xh, #hud.spectating .hint, #hud.spectating .hm { display: none; }
+.sp-tab { padding: 8px 34px 6px; background: #00c8f5; border: 5px solid #0b0b10; border-bottom: 0; border-radius: 14px 14px 0 0; font: italic 900 30px/1 'Exo 2', sans-serif; color: #fff; -webkit-text-stroke: 6px #0b0b10; paint-order: stroke fill; letter-spacing: 1px; }
+.sp-row { display: flex; align-items: center; gap: 18px; }
+.sp-name { min-width: 400px; padding: 18px 40px; text-align: center; background: #141a3a; border: 6px solid #ff2daa; border-radius: 16px; box-shadow: 0 0 0 5px #0b0b10, 0 10px 20px rgba(0,0,30,.4);
+  font: italic 900 60px/1 'Exo 2', sans-serif; color: #fff; -webkit-text-stroke: 8px #0b0b10; paint-order: stroke fill; white-space: nowrap; }
+.spec.swap .sp-name { animation: pop2 .35s cubic-bezier(.3,1.8,.5,1); }
+.sp-arr { width: 70px; height: 70px; padding: 0; background: #ffd000; border: 5px solid #0b0b10; border-radius: 14px; box-shadow: 0 6px 0 #0b0b10; cursor: pointer; position: relative; }
+.sp-arr::after { content: ''; position: absolute; left: 50%; top: 50%; border: 17px solid transparent; }
+.sp-arr.l::after { border-right: 24px solid #0b0b10; margin: -17px 0 0 -30px; }
+.sp-arr.r::after { border-left: 24px solid #0b0b10; margin: -17px 0 0 -6px; }
+.sp-arr:active { transform: translateY(4px); box-shadow: 0 2px 0 #0b0b10; }
+.sp-keys { margin-top: 22px; padding: 10px 26px; background: #141a3a; border: 5px solid #0b0b10; border-radius: 12px; display: flex; align-items: center; gap: 14px;
+  font: italic 900 30px/1 'Exo 2', sans-serif; color: #fff; -webkit-text-stroke: 6px #0b0b10; paint-order: stroke fill; }
+.sp-keys span { color: #6a72a8; }
+.sp-keys kbd { display: inline-grid; place-items: center; width: 44px; height: 44px; background: #ffd000; color: #0b0b10; -webkit-text-stroke: 0; border: 4px solid #0b0b10; border-radius: 9px; box-shadow: 0 4px 0 #0b0b10; font: italic 900 28px/1 'Exo 2', sans-serif; }
+
+/* sniper scope: dark surround, round lens, reticle */
+.scope { position: absolute; inset: 0; opacity: 0; --r: 46vmin; --z: 1;
+  background: radial-gradient(circle at center, rgba(140,210,255,.05) 0, rgba(0,10,30,.18) calc(var(--r) * .92), #05060c calc(var(--r) + 1px)); }
+.scope svg { position: absolute; left: 50%; top: 50%; width: calc(var(--r) * 2); height: calc(var(--r) * 2); transform: translate(-50%, -50%) scale(var(--z)); overflow: visible; }
