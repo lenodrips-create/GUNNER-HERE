@@ -122,6 +122,8 @@ function aimAssist(dt) {
   camera.rotation.y += by * f; camera.rotation.x += bx * f * 0.6;
 }
 
+const STEP_AT = [0.04, 0.56, 1.07, 1.57, 2.1, 2.58, 3.08]; // where each footstep starts in the steps sound
+let stepDist = 0, stepIdx = 0, airT = 0;
 function controls(dt) {
   const speed = dt * (onFloor ? WALK_SPEED : 8) * (keys.ShiftLeft || keys.ShiftRight ? SPRINT_MULT : 1);
   if (keys.KeyW) velocity.add(forwardVec().multiplyScalar(speed));
@@ -954,6 +956,13 @@ function animate() {
   // smooth bob: steady step rhythm, amount eased so ground contact flicker at speed can't jitter the gun
   const frameDt = dt * STEPS;
   bobAmt += ((onFloor ? Math.min(hSpeed / 6, 1) : 0) - bobAmt) * Math.min(1, frameDt * 6);
+  // footsteps: one step from the sound file every stride on the ground
+  airT = onFloor ? 0 : airT + frameDt; // ground contact flickers while running: only count real time in the air
+  if (alive && airT < 0.25 && hSpeed > 1.5 && !cd.frozen) {
+    stepDist += hSpeed * frameDt;
+    if (stepDist > 2.4 && window.blixSfx) { stepDist = 0; stepIdx = (stepIdx + 1 + Math.floor(Math.random() * 5)) % STEP_AT.length;
+      window.blixSfx.play('steps', { offset: STEP_AT[stepIdx], duration: 0.4, gain: 0.55 }); }
+  } else if (airT >= 0.25) stepDist = 1.6; // after a jump or fall the next step comes quickly
   bob += frameDt * (7 + Math.min(hSpeed, 10) * 0.4) * bobAmt;
   const amt = bobAmt;
   aimBlend += ((aiming && !busy ? 1 : 0) - aimBlend) * Math.min(1, dt * STEPS * 14);

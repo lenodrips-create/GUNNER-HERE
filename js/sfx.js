@@ -17,7 +17,7 @@
     })().catch(() => null);
     return pending[name];
   }
-  ['click', 'grapple', 'countdown', 'kill'].forEach(load); // fetch early
+  ['click', 'grapple', 'countdown', 'kill', 'steps'].forEach(load); // fetch early
 
   // play part of a sound: { offset, duration, gain, loop: [start, end], fadeIn }
   function play(name, o = {}) {
