@@ -292,3 +292,17 @@ canvas { display: block; }
 #quit.on { display: grid; animation: fadeIn .3s; }
 #quit h2 { font-size: 40px; margin: 0 0 6px; } #quit p { margin: 0; opacity: .7; font-weight: 800; }
 @media (prefers-reduced-motion: reduce) { *, *::after { animation: none !important; transition: none !important; } }
+
+/* phone: 404 screen, nothing else */
+#nophone { display: none; }
+html.phone body > *:not(#nophone) { display: none !important; }
+html.phone, html.phone body { height: 100%; margin: 0; overflow: hidden; }
+html.phone #nophone { display: grid; place-items: center; position: fixed; inset: 0; z-index: 99; padding: 24px; text-align: center; font-family: 'Russo One', sans-serif; color: #fff;
+  background: radial-gradient(circle, rgba(255,63,179,.35) 0 2.5px, transparent 3.5px) 0 0 / 18px 18px, radial-gradient(ellipse at 50% 45%, #2b52f2 0%, #1d3ce0 55%, #142cb8 100%); }
+.np-in { display: flex; flex-direction: column; align-items: center; gap: 4vmin; animation: npIn .5s cubic-bezier(.2,1.5,.4,1) both; }
+.np-code { font-size: min(42vw, 34vh); line-height: 1; transform: skewX(-8deg); -webkit-text-stroke: min(3.6vw, 2.8vh) #0b0b10; paint-order: stroke fill; text-shadow: 1vw 1.8vw 0 #0b0b10; }
+.np-code::first-letter { color: #ffd21a; }
+.np-ban { padding: 2.4vmin 6vmin 3vmin; font-size: min(9.5vw, 7vh); line-height: 1; white-space: nowrap; background: linear-gradient(#ff45b6, #fc1394); box-shadow: 1.6vmin 2.2vmin 0 #b0106c;
+  clip-path: polygon(3% 8%, 40% 4%, 42% 0, 100% 0, 97% 92%, 60% 96%, 58% 100%, 0 100%); transform: skewX(-6deg); -webkit-text-stroke: 1.2vmin #0b0b10; paint-order: stroke fill; }
+#nophone p { margin: 2vmin 0 0; max-width: 32em; font: 600 min(4.4vw, 2.6vh)/1.4 'Exo 2', sans-serif; color: #dfe6ff; }
+@keyframes npIn { from { transform: scale(.7); opacity: 0; } }

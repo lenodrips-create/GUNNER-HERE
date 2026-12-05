@@ -8,8 +8,20 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@0,700;0,800;1,900&family=Russo+One&family=Archivo+Black&family=Lilita+One&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
+  <script>
+    // phones and tablets (touch only, no mouse) can't play: show the 404 screen instead of loading the game
+    window.blixPhone = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches);
+    if (window.blixPhone) document.documentElement.classList.add('phone');
+  </script>
 </head>
 <body>
+  <div id="nophone">
+    <div class="np-in">
+      <div class="np-code">404</div>
+      <div class="np-ban">NEED A LAPTOP</div>
+      <p>BLIX is played with a keyboard and mouse.<br>Open this page on a laptop or computer.</p>
+    </div>
+  </div>
   <div id="hud"></div>
   <div id="overlay" class="hidden">
     <div class="pz">
@@ -72,6 +84,8 @@
   <script type="importmap">
     { "imports": { "three": "./js/lib/three.module.min.js", "three/addons/": "./js/lib/addons/" } }
   </script>
-  <script type="module" src="js/main.js"></script>
+  <script>
+    if (!window.blixPhone) { const m = document.createElement('script'); m.type = 'module'; m.src = 'js/main.js'; document.body.appendChild(m); }
+  </script>
 </body>
 </html>
