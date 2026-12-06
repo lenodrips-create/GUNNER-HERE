@@ -10,7 +10,7 @@ const HEIGHT = 1.95, RADIUS = 0.4, HP = 100;
 const SHIRT = '#2cf51c', PANTS = '#8f8a8a'; // pistol sleeve green / pistol grey
 export const TEAM_COLOR = { blue: 0x16a8ff, red: 0xff2a4f };
 
-export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, sound, prepViewMat, GRAVITY, player, onKill, onHitPlayer }) {
+export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, sound, prepViewMat, GRAVITY, player, onKill, onHitPlayer, okSpot = null, lavaAt = null, lavaBelow = null }) {
   // ---------- arms + pistol, baked from the gun model ----------
   const src = armsGltf.scene; src.updateMatrixWorld(true);
   let armL = null, armR = null, gunMat = null; const gunGeos = [];
@@ -87,7 +87,8 @@ export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, 
       const p = h.position; h.triangle.getNormal(nrm);
       if (Math.abs(nrm.y) > 0.7) { // flat enough to walk on (~45°)
         probe.start.set(x, p.y + 0.7, z); probe.end.set(x, p.y + 1.75, z);
-        if (!octree.capsuleIntersect(probe)) { const nd = { i: nodes.length, p: p.clone(), n: [] }; nd.p.nd = nd; nodes.push(nd); col.push(nd); }
+        const nearLava = lavaBelow && [[0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]].some(([dx, dz]) => lavaBelow(o3.set(x + dx, p.y + 0.1, z + dz)));
+        if (!nearLava && !octree.capsuleIntersect(probe) && (!okSpot || okSpot(p))) { const nd = { i: nodes.length, p: p.clone(), n: [] }; nd.p.nd = nd; nodes.push(nd); col.push(nd); }
       }
       y = p.y - 0.3;
     }
@@ -104,7 +105,7 @@ export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, 
   }
   const groundUnder = (a, b) => { // no gap between two neighbouring spots
     rr.set(o3.set((a.x + b.x) / 2, Math.max(a.y, b.y) + 0.8, (a.z + b.z) / 2), DOWN);
-    const h = octree.rayIntersect(rr); return h && h.distance < 0.8 + Math.abs(a.y - b.y) / 2 + 0.6;
+    const h = octree.rayIntersect(rr); return h && h.distance < 0.8 + Math.abs(a.y - b.y) / 2 + 0.6 && !(lavaAt && lavaAt(h.position));
   };
   for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) for (const nd of cols.get(i * 10000 + j)) {
     for (const [di, dj] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
@@ -242,8 +243,14 @@ export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, 
     b.via = pickVia(b); b.hunt = null; b.roamT = 0; b.detour = null; b.stuckN = 0; b.stuckT = 0; b.noProgT = 0; b.avoid.clear();
   }
 
+  const ahead = new THREE.Vector3();
   function physics(b, dt) {
     const N = 3, h = dt / N;
+    if (lavaBelow && b.onFloor) { // never step off a ledge into lava
+      const sp = Math.hypot(b.vel.x, b.vel.z);
+      if (sp > 0.2) { ahead.set(b.cap.start.x + b.vel.x / sp * 0.7, b.cap.start.y - RADIUS + 0.1, b.cap.start.z + b.vel.z / sp * 0.7);
+        if (lavaBelow(ahead)) { b.vel.x = 0; b.vel.z = 0; } }
+    }
     for (let k = 0; k < N; k++) {
       b.vel.y -= GRAVITY * h;
       if (!b.moving || !b.onFloor) { const damp = Math.exp(-(b.onFloor ? 8 : 0.4) * h); b.vel.x *= damp; b.vel.z *= damp; }
@@ -257,7 +264,7 @@ export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, 
       }
     }
     b.groundT = b.onFloor ? 0 : b.groundT + dt;
-    if (b.cap.start.y < box.min.y - 30) kill(b, null);
+    if (b.cap.start.y < box.min.y - 30 || (lavaAt && lavaAt(o3.set(b.cap.start.x, b.cap.start.y - 0.42, b.cap.start.z)))) kill(b, null); // fell out / lava
   }
   const grounded = b => b.groundT < 0.15;
   function anim(b, name) { if (b.cur === name) return; b.acts[b.cur].fadeOut(0.15); b.acts[name].reset().fadeIn(0.15).play(); b.cur = name; }
@@ -453,6 +460,7 @@ export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, 
   }
 
   return {
+    navPts: main.map(n => n.p), // every walkable spot in the main connected area
     list, blue, red,
     place,
     raycast(r, team = 'red') { // your shot: nearest bot of that team along the ray

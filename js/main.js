@@ -6,7 +6,11 @@ import { createHUD } from './hud.js';
 import { createBots } from './bots.js';
 
 // ---- Tunables (world units = meters) ----
-const MAP_SCALE = 7.5;        // map ships at ~1/7.5 scale; this makes cars ~4.5 m, crates ~1 m
+// maps: picked on the map select screen (window.blixMap)
+const MAPS = {
+  city: { file: 'models/map.glb', scale: 7.5, paint: true },  // ships at ~1/7.5 scale: cars ~4.5 m, crates ~1 m
+  lava: { file: 'models/lava.glb', scale: 8 },                // indoor lava factory with baked lighting
+};
 const EYE_HEIGHT = 1.65;      // camera height above feet
 const PLAYER_RADIUS = 0.35;
 const WALK_SPEED = 25;        // acceleration on ground
@@ -97,6 +101,9 @@ function updatePlayer(dt) {
   const vy = velocity.y;
   wasOnFloor = onFloor;
   collide();
+  if (lavaAt && onFloor && lavaAt(player.start.clone().setY(player.start.y - PLAYER_RADIUS))) { // lava: instant death
+    if (alive) { hurt(1000); return; }
+  }
   if (!wasOnFloor && onFloor && vy < -13 && nowS() - lastGrapple > 2.5) hurt((-vy - 13) * 9); // hard landings hurt (not right after a grapple)
   camera.position.copy(player.end);
   if (camera.position.y < spawn.y - 60) { if (phase === 'live') die(null); else { health = 100; resetPlayer(); } } // fell out of map
@@ -240,7 +247,7 @@ const cd = (() => {
 
 const [, mapGltf, gunGltf, skyGltf, xbowGltf, enemyGltf, gun2Gltf, sniperGltf] = await Promise.all([
   cd.load('video/countdown.mp4').then(() => null),
-  load('models/map.glb'),
+  window.blixMapChosen.then(id => load(MAPS[id].file)),
   load('models/gun.glb'),
   load('models/sky.glb'),
   load('models/crossbow.glb'),
@@ -250,8 +257,10 @@ const [, mapGltf, gunGltf, skyGltf, xbowGltf, enemyGltf, gun2Gltf, sniperGltf] =
 ]);
 
 // Map
+const MAPID = window.blixMap, MAPDEF = MAPS[MAPID];
+window.blixMapLoaded = MAPID;
 const map = mapGltf.scene;
-map.scale.setScalar(MAP_SCALE);
+map.scale.setScalar(MAPDEF.scale);
 map.updateMatrixWorld(true);
 // ---- BLIX palette paint job: every surface of the level gets a palette colour (no pure white) ----
 const PAL = { yellow: '#FFD000', cyan: '#00C8F5', green: '#65DB00', purple: '#9500F5', magenta: '#FF0080', sky: '#13B8FF', pink: '#FF2DAA' };
@@ -275,7 +284,19 @@ const paint = (src, hex) => {
   return paintCache.get(k);
 };
 const meshBox = new THREE.Box3(), meshSize = new THREE.Vector3();
-map.traverse(o => {
+// lava map: keep its own textures + baked light; the lava gets the lava texture and flows slowly
+const lavaMeshes = [];
+const lavaTex = new THREE.TextureLoader().load('images/lava.jpg');
+lavaTex.wrapS = lavaTex.wrapT = THREE.MirroredRepeatWrapping; lavaTex.colorSpace = THREE.SRGBColorSpace; lavaTex.repeat.set(0.5, 0.5);
+if (!MAPDEF.paint) map.traverse(o => {
+  if (!o.isMesh) return;
+  const m = o.material;
+  if (/lava/i.test(m.name)) { o.material = new THREE.MeshBasicMaterial({ map: lavaTex, side: THREE.DoubleSide, fog: false }); lavaMeshes.push(o); return; }
+  const nm = new THREE.MeshBasicMaterial({ map: m.map, vertexColors: !!o.geometry.attributes.color, side: THREE.DoubleSide, alphaTest: m.alphaTest || 0, transparent: m.transparent });
+  nm.color.setScalar(1.8); // baked light is dark: brighten
+  o.material = nm;
+});
+if (MAPDEF.paint) map.traverse(o => {
   if (!o.isMesh) return;
   o.castShadow = true;
   o.receiveShadow = true;
@@ -299,12 +320,25 @@ worldOctree.fromGraphNode(map);
 const box = new THREE.Box3().setFromObject(map);
 const size = box.getSize(new THREE.Vector3());
 const center = box.getCenter(new THREE.Vector3());
+// two-sided ray against the level
+const octHit = (o, d) => { const r = new THREE.Ray(o, d), tris = worldOctree.getRayTriangles(r, []); let best = null; const v = new THREE.Vector3();
+  for (const t of tris) { const q = r.intersectTriangle(t.a, t.b, t.c, false, v); if (q) { const dd = q.distanceTo(o); if (!best || dd < best.distance) best = { distance: dd, triangle: t, point: q.clone() }; } } return best; };
+const lavaRay = new THREE.Raycaster(); lavaRay.far = 0.8;
+const DOWNV = new THREE.Vector3(0, -1, 0), UPV = new THREE.Vector3(0, 1, 0), lavaO = new THREE.Vector3();
+// is this spot (feet height) standing in lava?
+const lavaAt = lavaMeshes.length ? p => { lavaRay.set(lavaO.set(p.x, p.y + 0.5, p.z), DOWNV); return lavaRay.intersectObjects(lavaMeshes, false).length > 0; } : null;
+// is there lava straight below this spot (nothing solid in between)? used to keep bots off ledges over lava
+const lavaRay2 = new THREE.Raycaster(); lavaRay2.far = 10;
+const lavaBelow = lavaMeshes.length ? p => { lavaRay2.set(lavaO.set(p.x, p.y + 0.5, p.z), DOWNV); const l = lavaRay2.intersectObjects(lavaMeshes, false)[0]; if (!l) return false;
+  const f = octHit(lavaO.clone(), DOWNV); return !f || f.distance >= l.distance - 0.05; } : null;
+// indoor map: only spots under the roof count (no spawning on top of the building)
+const okSpot = MAPDEF.paint ? null : p => !lavaAt(p) && !!octHit(new THREE.Vector3(p.x, p.y + 0.5, p.z), UPV);
 console.log('map bounds', box.min.toArray(), box.max.toArray(), 'size', size.toArray());
 
 // Spawn: sample a grid of downward rays, take the open floor spot closest to center
 const ray = new THREE.Raycaster();
 let best = null;
-for (let i = -6; i <= 6; i++) for (let j = -6; j <= 6; j++) {
+if (MAPDEF.paint) for (let i = -6; i <= 6; i++) for (let j = -6; j <= 6; j++) {
   const x = center.x + i * size.x / 16, z = center.z + j * size.z / 16;
   ray.set(new THREE.Vector3(x, box.max.y + 5, z), new THREE.Vector3(0, -1, 0));
   const hit = ray.intersectObject(map, true)[0];
@@ -323,6 +357,23 @@ for (let i = 0; i <= 28; i++) for (let j = 0; j <= 28; j++) {
   const probe = new Capsule(new THREE.Vector3(x, hit.point.y + 0.5, z), new THREE.Vector3(x, hit.point.y + 1.6, z), 0.45);
   if (worldOctree.capsuleIntersect(probe)) continue; // too close to a wall
   const fp = hit.point.clone(); fp.gi = i; fp.gj = j; floorPts.push(fp);
+}
+if (!MAPDEF.paint) { // every walkable layer, not lava, under the roof, room to stand
+  const nrm = new THREE.Vector3();
+  for (let i = 0; i <= 28; i++) for (let j = 0; j <= 28; j++) {
+    const x = box.min.x + (i + 0.5) * size.x / 29.5, z = box.min.z + (j + 0.5) * size.z / 29.5;
+    let y = box.max.y + 1;
+    for (let k = 0; k < 6; k++) {
+      const h = octHit(new THREE.Vector3(x, y, z), DOWNV); if (!h) break;
+      h.triangle.getNormal(nrm);
+      if (Math.abs(nrm.y) > 0.8 && okSpot(h.point)) {
+        const probe = new Capsule(new THREE.Vector3(x, h.point.y + 0.5, z), new THREE.Vector3(x, h.point.y + 1.6, z), 0.45);
+        if (!worldOctree.capsuleIntersect(probe)) { const fp = h.point.clone(); fp.gi = i; fp.gj = j; floorPts.push(fp); }
+      }
+      y = h.point.y - 0.3;
+    }
+  }
+  if (floorPts.length) spawn.copy(floorPts.reduce((a, p) => !a || p.distanceToSquared(center) < a.distanceToSquared(center) ? p : a, null)).add(new THREE.Vector3(0, 0.05, 0));
 }
 if (!floorPts.length) floorPts.push(spawn.clone());
 // team spawns: each side starts toward the back of its own half (blue at one end, red at the other), off the wall
@@ -764,12 +815,12 @@ document.addEventListener('keydown', e => {
   if (e.code === 'KeyF') shoot();
 });
 
-HUD = createHUD({ renderer, scene, map, box });
+HUD = createHUD({ renderer, scene, map, box, cutY: MAPDEF.paint ? null : box.min.y + size.y * 0.62 });
 // you, as the bots see you
 const me = { team: 'blue', isBot: false, name: 'You',
   get alive() { return alive; }, get eye() { return player.end.clone(); }, get pos() { return player.start; }, get speed() { return Math.hypot(velocity.x, velocity.z); } };
 const bots = createBots({
-  scene, box, octree: worldOctree, enemyGltf, armsGltf: gun2Gltf, floorPts, prepViewMat, GRAVITY, sound, player: me,
+  scene, box, octree: worldOctree, enemyGltf, armsGltf: gun2Gltf, floorPts, prepViewMat, GRAVITY, sound, player: me, okSpot, lavaAt, lavaBelow,
   onHitPlayer: (dmg, by) => { if (!alive || phase !== 'live') return; HUD.hurtFrom(() => by.pos); hurt(dmg, by); },
   onKill: (by, victim) => {
     HUD.feed(by ? by.name : '', by ? by.team : '', victim.name, victim.team);
@@ -778,6 +829,10 @@ const bots = createBots({
     checkRound();
   },
 });
+if (!MAPDEF.paint && bots.navPts.length > 20) { // indoor map: spawns only where the bots can walk to (no beams, no outside ledges)
+  floorPts.splice(0, floorPts.length, ...bots.navPts.filter(p => okSpot(p)));
+  spawn.copy(floorPts.reduce((a, p) => !a || p.distanceToSquared(center) < a.distanceToSquared(center) ? p : a, null)).add(new THREE.Vector3(0, 0.05, 0));
+}
 
 // ---- 3v3 rounds: last team standing takes the round; no respawns mid-round ----
 const ROUND_TIME = 120, ROUNDS = 5;
@@ -989,6 +1044,7 @@ function animate() {
   grapple.update(realDt);
   const playing = overlay.classList.contains('hidden');
   if (playing) bots.update(realDt, inGame && phase === 'live');
+  if (lavaMeshes.length) { lavaTex.offset.x += realDt * 0.012; lavaTex.offset.y += realDt * 0.007; } // lava flows
   if (playing && inGame) {
     phaseT += realDt;
     if (phase === 'live' && HUD.timeLeft <= 0) { const b = teamAlive('blue'), r = teamAlive('red'); endRound(b > r ? 'blue' : r > b ? 'red' : null); } // time up: more players left wins

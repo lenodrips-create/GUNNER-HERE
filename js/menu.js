@@ -319,10 +319,18 @@
   }
   menu.addEventListener('click', e => {
     const t = e.target.closest('[data-go]'); if (!t) return;
-    if (t.dataset.go === 'loading' && !window.blixInGame) { try { const r = document.body.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch {} } // aim works straight away in game
+    if (t.dataset.go === 'loading' && !window.blixInGame) { mapsel.classList.add('on'); return; } // pick a map first
     go(t.dataset.go);
+  });
+  const mapsel = document.getElementById('mapsel');
+  mapsel.addEventListener('click', e => {
+    if (e.target.closest('[data-msback]')) { mapsel.classList.remove('on'); return; }
+    const b = e.target.closest('[data-map]'); if (!b) return;
+    try { const r = document.body.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch {} // aim works straight away in game
+    if (window.blixPickMap(b.dataset.map)) { mapsel.classList.remove('on'); go('loading'); }
   });
   quit.addEventListener('click', () => quit.classList.remove('on'));
   window.blixShowMenu = () => go('main');
-  go('main');
+  if (window.blixAutoGo) { window.blixPickMap(window.blixAutoGo); go('loading'); } // came here from switching maps
+  else go('main');
 }

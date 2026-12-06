@@ -23,7 +23,7 @@ const SLOT_GUN_SVG = `<svg viewBox="0 0 120 80" class="hud-slotgun" aria-hidden=
 // weapon icon (from the provided artwork); one place to swap it
 const GUN_ICON = (cls = '', src = 'images/gun-icon.webp') => `<img class="gi ${cls}" src="${src}" alt="" draggable="false">`;
 
-export function createHUD({ renderer, scene, map, box }) {
+export function createHUD({ renderer, scene, map, box, cutY = null }) {
   const root = document.getElementById('hud');
   // outlined frame: black edge, coloured band, dark fill (same build as the mock-up)
   const frame = (pts, w, h, band, fill = '#15151f') => `<svg class="frm" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true">
@@ -79,6 +79,7 @@ export function createHUD({ renderer, scene, map, box }) {
   const PX_PER_M = 8, W = Math.ceil(size.x * PX_PER_M), H = Math.ceil(size.z * PX_PER_M);
   const cam = new THREE.OrthographicCamera(-size.x / 2, size.x / 2, size.z / 2, -size.z / 2, 0.1, size.y + 50);
   cam.position.set(center.x, box.max.y + 20, center.z); cam.up.set(0, 0, -1); cam.lookAt(center.x, 0, center.z);
+  if (cutY != null) { cam.near = box.max.y + 20 - cutY; cam.updateProjectionMatrix(); } // indoor map: slice off the roof
   const heightMat = new THREE.ShaderMaterial({
     uniforms: { y0: { value: box.min.y } },
     vertexShader: 'varying float wy; void main(){ vec4 w = modelMatrix * vec4(position,1.); wy = w.y; gl_Position = projectionMatrix * viewMatrix * w; }',

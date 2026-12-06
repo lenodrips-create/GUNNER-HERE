@@ -1,5 +1,6 @@
 // splash: plays once on start, click to skip
 (() => { const sp = document.getElementById('splash'); let done = false;
+  if (window.blixAutoGo) { sp.remove(); return; } // switching maps: straight to loading
   const out = () => { if (done) return; done = true; sp.classList.add('gone'); setTimeout(() => sp.remove(), 600); };
   // one letter at a time
   sp.querySelectorAll('h1 small, h1').forEach(el => { const n = el.tagName === 'SMALL' ? el : el.lastChild;
