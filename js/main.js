@@ -9,7 +9,7 @@ import { createBots } from './bots.js';
 // maps: picked on the map select screen (window.blixMap)
 const MAPS = {
   city: { file: 'models/map.glb', scale: 7.5, paint: true },  // ships at ~1/7.5 scale: cars ~4.5 m, crates ~1 m
-  lava: { file: 'models/lava.glb', scale: 8 },                // indoor lava factory with baked lighting
+  lava: { file: 'models/lava.glb', scale: 6 },                // indoor lava factory with baked lighting (6x = original proportions)
 };
 const EYE_HEIGHT = 1.65;      // camera height above feet
 const PLAYER_RADIUS = 0.35;
@@ -67,6 +67,7 @@ let ready = false;
 
 function collide() {
   const result = worldOctree.capsuleIntersect(player);
+  lastHit = result;
   onFloor = false;
   if (result) {
     onFloor = result.normal.y > 0.5;
@@ -88,6 +89,22 @@ function sideVec() {
   return direction.cross(camera.up);
 }
 
+// stairs: if a low ledge blocks us while walking, lift up, move, and settle back onto it
+const STEP_UP = 0.55, stepV = new THREE.Vector3();
+let lastHit = null;
+function tryStep(move) {
+  const s0 = player.start.clone(), e0 = player.end.clone(), restore = () => { player.start.copy(s0); player.end.copy(e0); };
+  player.translate(stepV.set(0, STEP_UP, 0));
+  if (worldOctree.capsuleIntersect(player)) { restore(); return false; }
+  player.translate(move);
+  const r = worldOctree.capsuleIntersect(player);
+  if (r && r.normal.y < 0.5) { restore(); return false; }
+  player.translate(stepV.set(0, -STEP_UP, 0));
+  const g = worldOctree.capsuleIntersect(player);
+  if (!g || g.normal.y < 0.5) { restore(); return false; }
+  player.translate(g.normal.multiplyScalar(g.depth));
+  return true;
+}
 function updatePlayer(dt) {
   if (grapple.pulling) {
     const d = grapple.anchor.clone().sub(player.end), dist = d.length();
@@ -97,10 +114,17 @@ function updatePlayer(dt) {
     if (!onFloor) { velocity.y -= GRAVITY * dt; damping *= 0.1; }
     velocity.addScaledVector(velocity, damping);
   }
-  player.translate(velocity.clone().multiplyScalar(dt));
+  const move = velocity.clone().multiplyScalar(dt), s0 = player.start.clone(), e0 = player.end.clone(), v0 = velocity.clone();
+  player.translate(move);
   const vy = velocity.y;
   wasOnFloor = onFloor;
   collide();
+  if (wasOnFloor && lastHit && lastHit.normal.y < 0.5 && !grapple.pulling && Math.hypot(move.x, move.z) > 1e-4) {
+    const s1 = player.start.clone(), e1 = player.end.clone(), v1 = velocity.clone();
+    player.start.copy(s0); player.end.copy(e0);
+    if (tryStep(move.setY(0))) { velocity.copy(v0); velocity.y = 0; onFloor = true; }
+    else { player.start.copy(s1); player.end.copy(e1); velocity.copy(v1); }
+  }
   if (lavaAt && onFloor && lavaAt(player.start.clone().setY(player.start.y - PLAYER_RADIUS))) { // lava: instant death
     if (alive) { hurt(1000); return; }
   }
@@ -317,9 +341,10 @@ if (MAPDEF.paint) map.traverse(o => {
 if (!MAPDEF.paint) { // seal the indoor map: solid walls just outside its edges, so gaps in the model show wall (not sky) and can't be walked through
   const bb = new THREE.Box3().setFromObject(map), c = bb.getCenter(new THREE.Vector3()), sz = bb.getSize(new THREE.Vector3()), m = 0.4, H = sz.y;
   const mat = new THREE.MeshBasicMaterial({ color: 0x3a1e0e, side: THREE.DoubleSide });
-  for (const [w, d, x, z] of [[sz.x + 2 * m, 0.2, c.x, bb.min.z - m], [sz.x + 2 * m, 0.2, c.x, bb.max.z + m], [0.2, sz.z + 2 * m, bb.min.x - m, c.z], [0.2, sz.z + 2 * m, bb.max.x + m, c.z]]) {
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(w, H, d), mat);
-    wall.position.set(x, c.y, z); wall.scale.divideScalar(MAPDEF.scale); wall.position.divideScalar(MAPDEF.scale); // map children live in map (scaled) space
+  for (const [w, h, d, x, y, z] of [[sz.x + 2 * m, H, 0.2, c.x, c.y, bb.min.z - m], [sz.x + 2 * m, H, 0.2, c.x, c.y, bb.max.z + m], [0.2, H, sz.z + 2 * m, bb.min.x - m, c.y, c.z], [0.2, H, sz.z + 2 * m, bb.max.x + m, c.y, c.z],
+    [sz.x + 2 * m, 0.2, sz.z + 2 * m, c.x, bb.max.y + m, c.z]]) { // 4 sides + a lid
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    wall.position.set(x, y, z); wall.scale.divideScalar(MAPDEF.scale); wall.position.divideScalar(MAPDEF.scale); // map children live in map (scaled) space
     map.add(wall);
   }
   map.updateMatrixWorld(true);
@@ -338,11 +363,11 @@ const DOWNV = new THREE.Vector3(0, -1, 0), UPV = new THREE.Vector3(0, 1, 0), lav
 // is this spot (feet height) standing in lava?
 const lavaAt = lavaMeshes.length ? p => { lavaRay.set(lavaO.set(p.x, p.y + 0.5, p.z), DOWNV); return lavaRay.intersectObjects(lavaMeshes, false).length > 0; } : null;
 // is there lava straight below this spot (nothing solid in between)? used to keep bots off ledges over lava
-const lavaRay2 = new THREE.Raycaster(); lavaRay2.far = 10;
+const lavaRay2 = new THREE.Raycaster(); lavaRay2.far = 80;
 const lavaBelow = lavaMeshes.length ? p => { lavaRay2.set(lavaO.set(p.x, p.y + 0.5, p.z), DOWNV); const l = lavaRay2.intersectObjects(lavaMeshes, false)[0]; if (!l) return false;
   const f = octHit(lavaO.clone(), DOWNV); return !f || f.distance >= l.distance - 0.05; } : null;
 // indoor map: only spots under the roof count (no spawning on top of the building)
-const okSpot = MAPDEF.paint ? null : p => !lavaAt(p) && !!octHit(new THREE.Vector3(p.x, p.y + 0.5, p.z), UPV);
+const okSpot = MAPDEF.paint ? null : p => { if (lavaAt(p)) return false; const h = octHit(new THREE.Vector3(p.x, p.y + 0.5, p.z), UPV); return !!h && h.distance < box.max.y - p.y - 1.2; }; // a real ceiling, not the lid
 console.log('map bounds', box.min.toArray(), box.max.toArray(), 'size', size.toArray());
 
 // Spawn: sample a grid of downward rays, take the open floor spot closest to center
@@ -376,7 +401,7 @@ if (!MAPDEF.paint) { // every walkable layer, not lava, under the roof, room to 
     for (let k = 0; k < 6; k++) {
       const h = octHit(new THREE.Vector3(x, y, z), DOWNV); if (!h) break;
       h.triangle.getNormal(nrm);
-      if (Math.abs(nrm.y) > 0.8 && okSpot(h.point)) {
+      if (nrm.y > 0.8 && okSpot(h.point)) {
         const probe = new Capsule(new THREE.Vector3(x, h.point.y + 0.5, z), new THREE.Vector3(x, h.point.y + 1.6, z), 0.45);
         if (!worldOctree.capsuleIntersect(probe)) { const fp = h.point.clone(); fp.gi = i; fp.gj = j; floorPts.push(fp); }
       }
@@ -388,7 +413,18 @@ if (!MAPDEF.paint) { // every walkable layer, not lava, under the roof, room to 
 if (!floorPts.length) floorPts.push(spawn.clone());
 // team spawns: each side starts toward the back of its own half (blue at one end, red at the other), off the wall
 const LONG = size.x >= size.z ? 'x' : 'z', SIDE = LONG === 'x' ? 'z' : 'x';
+let farSpawns = null;
+function indoorSpawns() { // the two walkable spots farthest apart; ours is the higher one
+  let A = floorPts[0], B = floorPts[0], best = -1;
+  for (let i = 0; i < floorPts.length; i++) for (let k = i + 1; k < floorPts.length; k++) { const d = floorPts[i].distanceToSquared(floorPts[k]); if (d > best) { best = d; A = floorPts[i]; B = floorPts[k]; } }
+  const blueA = A.y >= B.y ? A : B, redA = blueA === A ? B : A;
+  const group = anchor => { const out = [anchor];
+    for (const p of [...floorPts].sort((u, v) => u.distanceTo(anchor) - v.distanceTo(anchor))) { if (out.length >= 3) break; if (out.every(q => q.distanceTo(p) > 3.5)) out.push(p); }
+    while (out.length < 3) out.push(anchor); return out; };
+  return { blue: group(blueA), red: group(redA) };
+}
 function teamSpawns(team) {
+  if (!MAPDEF.paint) { if (!farSpawns) farSpawns = indoorSpawns(); return farSpawns[team]; }
   const along = p => (p[LONG] - box.min[LONG]) / size[LONG], mid = box.min[SIDE] + size[SIDE] / 2;
   const back = p => team === 'blue' ? along(p) : 1 - along(p);
   const pool = floorPts.filter(p => back(p) > 0.03 && back(p) < 0.38);

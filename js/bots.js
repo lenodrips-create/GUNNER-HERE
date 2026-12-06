@@ -75,7 +75,7 @@ export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, 
   // ---------- navigation: every walkable surface (ground, ramps, stairs, raised decks) ----------
   const size = box.getSize(new THREE.Vector3());
   const LONG = size.x >= size.z ? 'x' : 'z', SIDE = LONG === 'x' ? 'z' : 'x';
-  const CELL = 1.5, NX = Math.floor(size.x / CELL), NZ = Math.floor(size.z / CELL);
+  const CELL = lavaAt ? 1.0 : 1.5, NX = Math.floor(size.x / CELL), NZ = Math.floor(size.z / CELL);
   const rr = new THREE.Ray(), dirV = new THREE.Vector3(), DOWN = new THREE.Vector3(0, -1, 0), nrm = new THREE.Vector3(), o3 = new THREE.Vector3();
   const probe = new Capsule(new THREE.Vector3(), new THREE.Vector3(), 0.42); // a bit wider than a bot
   const nodes = [], cols = new Map();
@@ -85,10 +85,9 @@ export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, 
     for (let k = 0; k < 6 && y > box.min.y - 1; k++) { // every layer in this column, top to bottom
       rr.set(o3.set(x, y, z), DOWN); const h = octree.rayIntersect(rr); if (!h) break;
       const p = h.position; h.triangle.getNormal(nrm);
-      if (Math.abs(nrm.y) > 0.7) { // flat enough to walk on (~45°)
-        probe.start.set(x, p.y + 0.7, z); probe.end.set(x, p.y + 1.75, z);
-        const nearLava = lavaBelow && [[0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]].some(([dx, dz]) => lavaBelow(o3.set(x + dx, p.y + 0.1, z + dz)));
-        if (!nearLava && !octree.capsuleIntersect(probe) && (!okSpot || okSpot(p))) { const nd = { i: nodes.length, p: p.clone(), n: [] }; nd.p.nd = nd; nodes.push(nd); col.push(nd); }
+      if ((lavaAt ? nrm.y : Math.abs(nrm.y)) > 0.7) { // flat enough to walk on (~45°); indoor map: must face up (not the top of a ceiling)
+        probe.start.set(x, p.y + (lavaAt ? 1.1 : 0.7), z); probe.end.set(x, p.y + 1.75, z); // indoor map: clear of the next stair step
+        if (!octree.capsuleIntersect(probe) && (!okSpot || okSpot(p))) { const nd = { i: nodes.length, p: p.clone(), n: [] }; nd.p.nd = nd; nodes.push(nd); col.push(nd); }
       }
       y = p.y - 0.3;
     }
@@ -96,7 +95,7 @@ export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, 
   }
   function clear(a, b, h) {
     dirV.subVectors(b, a); const d = dirV.length(); dirV.divideScalar(d);
-    for (const off of [-0.46, 0.46]) { // gaps must fit a bot with room to spare
+    for (const off of lavaAt ? [-0.3, 0, 0.3] : [-0.46, 0.46]) { // gaps must fit a bot with room to spare
       const side = new THREE.Vector3(-dirV.z, 0, dirV.x).normalize().multiplyScalar(off);
       rr.set(new THREE.Vector3(a.x, a.y + h, a.z).add(side), dirV);
       const hit = octree.rayIntersect(rr); if (hit && hit.distance < d) return false;
@@ -107,13 +106,27 @@ export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, 
     rr.set(o3.set((a.x + b.x) / 2, Math.max(a.y, b.y) + 0.8, (a.z + b.z) / 2), DOWN);
     const h = octree.rayIntersect(rr); return h && h.distance < 0.8 + Math.abs(a.y - b.y) / 2 + 0.6 && !(lavaAt && lavaAt(h.position));
   };
+  const stairsOk = (a, b) => {
+    let prev = a.y; const top = Math.max(a.y, b.y) + 0.9;
+    for (let t = 0.2; t <= 1.001; t += 0.2) {
+      rr.set(o3.set(a.x + (b.x - a.x) * t, top, a.z + (b.z - a.z) * t), DOWN); const h = octree.rayIntersect(rr);
+      if (!h || lavaAt(h.position) || h.triangle.getNormal(nrm).y < 0.5) return false;
+      const y = h.position.y; if (Math.abs(y - prev) > 0.6) return false; prev = y;
+    }
+    return Math.abs(prev - b.y) < 0.3;
+  };
   for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) for (const nd of cols.get(i * 10000 + j)) {
     for (const [di, dj] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
       const col = cols.get((i + di) * 10000 + j + dj); if (!col) continue;
       for (const o of col) {
         const dy = Math.abs(o.p.y - nd.p.y), hd = Math.hypot(o.p.x - nd.p.x, o.p.z - nd.p.z);
         if (dy > hd * 0.85 + 0.35) continue; // too steep: wall or ledge
-        if (groundUnder(nd.p, o.p) && clear(nd.p, o.p, 0.7) && clear(nd.p, o.p, 1.5)) { nd.n.push(o); o.n.push(nd); }
+        let g1, c1, c2;
+        if (lavaAt && dy > 0.25) { // stairs: every rise along the way is a climbable step, head room above the top
+          const top = Math.max(nd.p.y, o.p.y), A = new THREE.Vector3(nd.p.x, top, nd.p.z), B = new THREE.Vector3(o.p.x, top, o.p.z);
+          g1 = stairsOk(nd.p, o.p); c1 = g1 && clear(A, B, 0.7); c2 = c1 && clear(A, B, 1.5);
+        } else { g1 = groundUnder(nd.p, o.p); c1 = clear(nd.p, o.p, 0.7); c2 = clear(nd.p, o.p, 1.5); }
+        if (g1 && c1 && c2) { nd.n.push(o); o.n.push(nd); }
       }
     }
   }
@@ -243,20 +256,35 @@ export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, 
     b.via = pickVia(b); b.hunt = null; b.roamT = 0; b.detour = null; b.stuckN = 0; b.stuckT = 0; b.noProgT = 0; b.avoid.clear();
   }
 
-  const ahead = new THREE.Vector3();
+  const ahead = new THREE.Vector3(), sv = new THREE.Vector3();
+  const unsafe = p => { rr.set(o3.set(p.x, p.y + 0.5, p.z), DOWN); const h = octree.rayIntersect(rr); return !h || h.distance > 2.6 || lavaAt(h.position); };
+  function stepUp(b, move) { // climb stairs: lift, move, settle
+    const s0 = b.cap.start.clone(), e0 = b.cap.end.clone(), restore = () => { b.cap.start.copy(s0); b.cap.end.copy(e0); };
+    b.cap.translate(sv.set(0, 0.55, 0)); if (octree.capsuleIntersect(b.cap)) { restore(); return false; }
+    b.cap.translate(move); const r = octree.capsuleIntersect(b.cap); if (r && r.normal.y < 0.5) { restore(); return false; }
+    b.cap.translate(sv.set(0, -0.55, 0)); const g = octree.capsuleIntersect(b.cap); if (!g || g.normal.y < 0.5) { restore(); return false; }
+    b.cap.translate(g.normal.multiplyScalar(g.depth)); return true;
+  }
   function physics(b, dt) {
     const N = 3, h = dt / N;
-    if (lavaBelow) { // never step (or drift mid-air) off a ledge over lava
-      const sp = Math.hypot(b.vel.x, b.vel.z);
-      if (sp > 0.2) { ahead.set(b.cap.start.x + b.vel.x / sp * 1.0, b.cap.start.y - RADIUS + 0.1, b.cap.start.z + b.vel.z / sp * 1.0);
-        if (lavaBelow(ahead)) { b.vel.x = 0; b.vel.z = 0; } }
-    }
     for (let k = 0; k < N; k++) {
+      if (lavaAt) { // never walk (or drift mid-air) off a ledge: no big drops, no lava
+        const sp = Math.hypot(b.vel.x, b.vel.z);
+        if (sp > 0.05) { ahead.set(b.cap.start.x + b.vel.x / sp * 0.8, b.cap.start.y - RADIUS + 0.1, b.cap.start.z + b.vel.z / sp * 0.8);
+          if (unsafe(ahead)) { b.vel.x = 0; b.vel.z = 0; } }
+      }
       b.vel.y -= GRAVITY * h;
       if (!b.moving || !b.onFloor) { const damp = Math.exp(-(b.onFloor ? 8 : 0.4) * h); b.vel.x *= damp; b.vel.z *= damp; }
+      const wasOn = b.onFloor, s0 = b.cap.start.clone(), e0 = b.cap.end.clone();
       b.cap.translate(tmp.copy(b.vel).multiplyScalar(h));
       const r = octree.capsuleIntersect(b.cap);
       b.onFloor = false;
+      if (r && lavaAt && wasOn && r.normal.y < 0.5) { // stairs
+        const s1 = b.cap.start.clone(), e1 = b.cap.end.clone();
+        b.cap.start.copy(s0); b.cap.end.copy(e0);
+        if (stepUp(b, tmp.copy(b.vel).multiplyScalar(h).setY(0))) { b.onFloor = true; b.vel.y = 0; continue; }
+        b.cap.start.copy(s1); b.cap.end.copy(e1);
+      }
       if (r) {
         b.onFloor = r.normal.y > 0.5;
         if (!b.onFloor) b.vel.addScaledVector(r.normal, -r.normal.dot(b.vel)); else b.vel.y = Math.max(0, b.vel.y);
