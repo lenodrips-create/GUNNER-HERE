@@ -89,24 +89,26 @@ function sideVec() {
   return direction.cross(camera.up);
 }
 
-// stairs: if a low ledge blocks us while walking, lift up, move, and settle back onto it
-const STEP_UP = 0.55, stepV = new THREE.Vector3();
-let lastHit = null;
-function tryStep(move) {
-  const s0 = player.start.clone(), e0 = player.end.clone(), restore = () => { player.start.copy(s0); player.end.copy(e0); };
-  player.translate(stepV.set(0, STEP_UP, 0));
-  if (worldOctree.capsuleIntersect(player)) { restore(); return false; }
-  player.translate(move);
-  const r = worldOctree.capsuleIntersect(player);
-  if (r && r.normal.y < 0.5) { restore(); return false; }
-  player.translate(stepV.set(0, -STEP_UP, 0));
-  const g = worldOctree.capsuleIntersect(player);
-  if (!g || g.normal.y < 0.5) { restore(); return false; }
-  player.translate(g.normal.multiplyScalar(g.depth));
+// stairs: a step up to 0.55 m just ahead of where we're walking -> lift onto it (stair snap)
+const STEP_UP = 0.55, stepV = new THREE.Vector3(), stepN = new THREE.Vector3();
+let lastHit = null, padFlight = 0, padCool = 0, lastPad = -99, padAir = false;
+function stepSnap(dir) {
+  const feet = player.start.y - PLAYER_RADIUS, ax = player.start.x + dir.x * (PLAYER_RADIUS + 0.25), az = player.start.z + dir.z * (PLAYER_RADIUS + 0.25);
+  const h = octHit(new THREE.Vector3(ax, feet + STEP_UP + 0.05, az), DOWNV); if (!h) return false;
+  const rise = h.point.y - feet; if (rise < 0.03 || rise > STEP_UP + 0.01 || h.triangle.getNormal(stepN).y < 0.7) return false;
+  player.translate(stepV.set(0, rise + 0.02, 0));
+  if (worldOctree.capsuleIntersect(player)) { player.translate(stepV.set(0, -rise - 0.02, 0)); return false; }
   return true;
 }
 function updatePlayer(dt) {
-  if (grapple.pulling) {
+  padFlight = Math.max(0, padFlight - dt); padCool = Math.max(0, padCool - dt);
+  if (bots && bots.pads.length && onFloor && !padCool && alive) for (const pd of bots.pads) { // launch pads
+    if (Math.hypot(pd.p.x - player.start.x, pd.p.z - player.start.z) < 1.0 && Math.abs(player.start.y - PLAYER_RADIUS - pd.p.y) < 0.6) {
+      velocity.copy(pd.v); padFlight = pd.T + 0.1; padCool = pd.T + 1.2; lastPad = nowS(); padAir = true; onFloor = false; player.translate(stepV.set(0, 0.06, 0));
+      window.blixSfx && window.blixSfx.play('grapple', { offset: 0, duration: 0.45, gain: 0.8 }); break; }
+  }
+  if (padFlight > 0 && !grapple.pulling) { velocity.y -= GRAVITY * dt; } // pad flight: pure arc, lands where it was aimed
+  else if (grapple.pulling) {
     const d = grapple.anchor.clone().sub(player.end), dist = d.length();
     velocity.lerp(d.multiplyScalar(Math.min(GRAPPLE_PULL, dist * 5 + 6) / Math.max(dist, 1e-3)), 1 - Math.exp(-7 * dt));
   } else {
@@ -119,16 +121,17 @@ function updatePlayer(dt) {
   const vy = velocity.y;
   wasOnFloor = onFloor;
   collide();
-  if (wasOnFloor && lastHit && lastHit.normal.y < 0.5 && !grapple.pulling && Math.hypot(move.x, move.z) > 1e-4) {
-    const s1 = player.start.clone(), e1 = player.end.clone(), v1 = velocity.clone();
+  if (lavaAt && wasOnFloor && lastHit && lastHit.normal.y < 0.5 && !grapple.pulling && Math.hypot(move.x, move.z) > 1e-4) { // stairs
+    const s1 = player.start.clone(), e1 = player.end.clone();
     player.start.copy(s0); player.end.copy(e0);
-    if (tryStep(move.setY(0))) { velocity.copy(v0); velocity.y = 0; onFloor = true; }
-    else { player.start.copy(s1); player.end.copy(e1); velocity.copy(v1); }
+    if (stepSnap(move.clone().setY(0).normalize())) { velocity.x = v0.x; velocity.z = v0.z; velocity.y = 0; player.translate(move.setY(0)); collide(); onFloor = true; }
+    else { player.start.copy(s1); player.end.copy(e1); }
   }
+  if (onFloor && !wasOnFloor && padAir) { velocity.x *= 0.1; velocity.z *= 0.1; padFlight = 0; padAir = false; } // stick the landing
   if (lavaAt && onFloor && lavaAt(player.start.clone().setY(player.start.y - PLAYER_RADIUS))) { // lava: instant death
     if (alive) { hurt(1000); return; }
   }
-  if (!wasOnFloor && onFloor && vy < -13 && nowS() - lastGrapple > 2.5) hurt((-vy - 13) * 9); // hard landings hurt (not right after a grapple)
+  if (!wasOnFloor && onFloor && vy < -13 && nowS() - lastGrapple > 2.5 && nowS() - lastPad > 3) hurt((-vy - 13) * 9); // hard landings hurt (not right after a grapple)
   camera.position.copy(player.end);
   if (camera.position.y < spawn.y - 60) { if (phase === 'live') die(null); else { health = 100; resetPlayer(); } } // fell out of map
 }
@@ -156,6 +159,7 @@ function aimAssist(dt) {
 const STEP_AT = [0.04, 0.56, 1.07, 1.57, 2.1, 2.58, 3.08]; // where each footstep starts in the steps sound
 let stepDist = 0, stepIdx = 0, airT = 0;
 function controls(dt) {
+  if (padFlight > 0) return; // mid launch: no steering
   const speed = dt * (onFloor ? WALK_SPEED : 8) * (keys.ShiftLeft || keys.ShiftRight ? SPRINT_MULT : 1);
   if (keys.KeyW) velocity.add(forwardVec().multiplyScalar(speed));
   if (keys.KeyS) velocity.add(forwardVec().multiplyScalar(-speed));
@@ -361,7 +365,8 @@ const octHit = (o, d) => { const r = new THREE.Ray(o, d), tris = worldOctree.get
 const lavaRay = new THREE.Raycaster(); lavaRay.far = 0.8;
 const DOWNV = new THREE.Vector3(0, -1, 0), UPV = new THREE.Vector3(0, 1, 0), lavaO = new THREE.Vector3();
 // is this spot (feet height) standing in lava?
-const lavaAt = lavaMeshes.length ? p => { lavaRay.set(lavaO.set(p.x, p.y + 0.5, p.z), DOWNV); return lavaRay.intersectObjects(lavaMeshes, false).length > 0; } : null;
+const lavaAt = lavaMeshes.length ? p => { lavaRay.set(lavaO.set(p.x, p.y + 0.5, p.z), DOWNV); const l = lavaRay.intersectObjects(lavaMeshes, false)[0]; if (!l) return false;
+  const f = octHit(lavaO.clone(), DOWNV); return !f || f.distance >= l.distance - 0.05; } : null; // only when no solid floor is on top of it
 // is there lava straight below this spot (nothing solid in between)? used to keep bots off ledges over lava
 const lavaRay2 = new THREE.Raycaster(); lavaRay2.far = 80;
 const lavaBelow = lavaMeshes.length ? p => { lavaRay2.set(lavaO.set(p.x, p.y + 0.5, p.z), DOWNV); const l = lavaRay2.intersectObjects(lavaMeshes, false)[0]; if (!l) return false;
@@ -414,14 +419,15 @@ if (!floorPts.length) floorPts.push(spawn.clone());
 // team spawns: each side starts toward the back of its own half (blue at one end, red at the other), off the wall
 const LONG = size.x >= size.z ? 'x' : 'z', SIDE = LONG === 'x' ? 'z' : 'x';
 let farSpawns = null;
-function indoorSpawns() { // the two walkable spots farthest apart; ours is the higher one
-  let A = floorPts[0], B = floorPts[0], best = -1;
-  for (let i = 0; i < floorPts.length; i++) for (let k = i + 1; k < floorPts.length; k++) { const d = floorPts[i].distanceToSquared(floorPts[k]); if (d > best) { best = d; A = floorPts[i]; B = floorPts[k]; } }
-  const blueA = A.y >= B.y ? A : B, redA = blueA === A ? B : A;
-  const group = anchor => { const out = [anchor];
-    for (const p of [...floorPts].sort((u, v) => u.distanceTo(anchor) - v.distanceTo(anchor))) { if (out.length >= 3) break; if (out.every(q => q.distanceTo(p) > 3.5)) out.push(p); }
+function indoorSpawns() { // us: top floor, enemies: bottom floor, as far apart as those floors allow
+  const ys = floorPts.map(p => p.y), lo = Math.min(...ys), hi = Math.max(...ys);
+  let top = floorPts.filter(p => p.y > hi - 1), bot = floorPts.filter(p => p.y < lo + 1);
+  let blueA = top[0], redA = bot[0], best = -1;
+  for (const a of top) for (const b of bot) { const d = (a.x - b.x) ** 2 + (a.z - b.z) ** 2; if (d > best) { best = d; blueA = a; redA = b; } }
+  const group = (anchor, pool) => { const out = [anchor];
+    for (const p of [...pool].sort((u, v) => u.distanceTo(anchor) - v.distanceTo(anchor))) { if (out.length >= 3) break; if (out.every(q => q.distanceTo(p) > 3.5)) out.push(p); }
     while (out.length < 3) out.push(anchor); return out; };
-  return { blue: group(blueA), red: group(redA) };
+  return { blue: group(blueA, top), red: group(redA, bot) };
 }
 function teamSpawns(team) {
   if (!MAPDEF.paint) { if (!farSpawns) farSpawns = indoorSpawns(); return farSpawns[team]; }
@@ -875,6 +881,15 @@ const bots = createBots({
     checkRound();
   },
 });
+// launch pads: glowing discs with a pulsing ring
+const padRings = [];
+for (const pd of bots.pads) {
+  const g = new THREE.Group(); g.position.copy(pd.p).add(new THREE.Vector3(0, 0.04, 0));
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 0.08, 32), new THREE.MeshBasicMaterial({ color: 0x00e5ff }));
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.8, 0.07, 8, 32), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true }));
+  ring.rotation.x = Math.PI / 2; ring.position.y = 0.1;
+  g.add(disc, ring); scene.add(g); padRings.push(ring);
+}
 if (!MAPDEF.paint && bots.navPts.length > 20) { // indoor map: spawns only where the bots can walk to (no beams, no outside ledges)
   floorPts.splice(0, floorPts.length, ...bots.navPts.filter(p => okSpot(p)));
   spawn.copy(floorPts.reduce((a, p) => !a || p.distanceToSquared(center) < a.distanceToSquared(center) ? p : a, null)).add(new THREE.Vector3(0, 0.05, 0));
@@ -1090,6 +1105,7 @@ function animate() {
   grapple.update(realDt);
   const playing = overlay.classList.contains('hidden');
   if (playing) bots.update(realDt, inGame && phase === 'live');
+  for (const r of padRings) { const k = (nowS() * 1.2 + r.id * 0.37) % 1; r.position.y = 0.1 + k * 1.6; r.scale.setScalar(1 - k * 0.4); r.material.opacity = 1 - k; }
   if (lavaMeshes.length) { lavaTex.offset.x += realDt * 0.012; lavaTex.offset.y += realDt * 0.007; } // lava flows
   if (playing && inGame) {
     phaseT += realDt;
@@ -1119,4 +1135,4 @@ function animate() {
   cd.render();
 }
 renderer.setAnimationLoop(animate);
-window.__game = { matchOver, setScore(b, p) { scoreBlue = b; scorePink = p; }, octree: worldOctree, bots, me, get phase() { return phase; }, set phase(v) { phase = v; }, get alive() { return alive; }, specStep, teamSpawns, floorPts, get specTarget() { return specTarget; }, endRound, cd, hurt, get health() { return health; }, get hud() { return HUD; }, camera, map, gunRoot, spawn, box, shoot, reload, weapons, switchTo, grapple, get pos() { return player.end.clone(); }, get W() { return W; }, gunBase, gun, THREE, get busy() { return busy; }, set busy(v) { busy = v; }, set aiming(v) { aiming = v; } };
+window.__game = { get padFlight() { return padFlight; }, get onFloor() { return onFloor; }, get lastPad() { return lastPad; }, tp(x, y, z) { padCool = 0; padFlight = 0; player.start.set(x, y + PLAYER_RADIUS + 0.02, z); player.end.set(x, y + EYE_HEIGHT, z); velocity.set(0, 0, 0); camera.position.copy(player.end); }, get feet() { return player.start.y - PLAYER_RADIUS; }, matchOver, setScore(b, p) { scoreBlue = b; scorePink = p; }, octree: worldOctree, bots, me, get phase() { return phase; }, set phase(v) { phase = v; }, get alive() { return alive; }, specStep, teamSpawns, floorPts, get specTarget() { return specTarget; }, endRound, cd, hurt, get health() { return health; }, get hud() { return HUD; }, camera, map, gunRoot, spawn, box, shoot, reload, weapons, switchTo, grapple, get pos() { return player.end.clone(); }, get W() { return W; }, gunBase, gun, THREE, get busy() { return busy; }, set busy(v) { busy = v; }, set aiming(v) { aiming = v; } };

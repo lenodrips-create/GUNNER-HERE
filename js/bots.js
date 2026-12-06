@@ -130,6 +130,66 @@ export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, 
       }
     }
   }
+  // indoor map: floors that don't connect by walking get launch pads (both ways), placed where a clear jump arc joins them
+  const pads = [];
+  if (lavaAt) {
+    const compOf = new Map(), comps = [];
+    for (const st of nodes) { if (compOf.has(st)) continue; const c = [st]; compOf.set(st, comps.length);
+      for (let k = 0; k < c.length; k++) for (const nb of c[k].n) if (!compOf.has(nb)) { compOf.set(nb, comps.length); c.push(nb); } comps.push(c); }
+    const big = new Set(comps.map((c, i) => i).filter(i => comps[i].length >= 12));
+    const segBlocked = (a, b) => { dirV.subVectors(b, a); const d = dirV.length(); if (d < 1e-4) return false; dirV.divideScalar(d); rr.set(a, dirV); const h = octree.rayIntersect(rr); return h && h.distance < d; };
+    const arc = (A, B) => { // launch velocity that lands on B, or null if the flight path hits something
+      const apex = Math.max(A.y, B.y) + 3.2, vy = Math.sqrt(2 * GRAVITY * (apex - A.y)), T = vy / GRAVITY + Math.sqrt(2 * (apex - B.y) / GRAVITY);
+      const vx = (B.x - A.x) / T, vz = (B.z - A.z) / T, side = new THREE.Vector3(-vz, 0, vx).normalize().multiplyScalar(0.5);
+      const at = (t, h, s) => new THREE.Vector3(A.x + vx * t + s.x, A.y + vy * t - GRAVITY * t * t / 2 + h, A.z + vz * t + s.z), Z = new THREE.Vector3();
+      const sn = side.clone().negate();
+      for (let i = 0; i < 30; i++) { const t0 = T * i / 30, t1 = T * (i + 1) / 30;
+        for (const [h, s] of [[0.15, Z], [0.6, Z], [1.2, Z], [1.9, Z], [0.3, side], [0.3, sn], [1.4, side], [1.4, sn]]) if (segBlocked(at(t0, h, s), at(t1, h, s))) return null; }
+      const v = new THREE.Vector3(vx, vy, vz);
+      // fly it for real (player-sized and bot-sized bodies): must land on B, settle there, and not clip anything on the way
+      const fly = (rad, hgt) => {
+        const stepD = new THREE.Vector3(), cap = new Capsule(new THREE.Vector3(A.x, A.y + rad + 0.08, A.z), new THREE.Vector3(A.x, A.y + hgt - rad, A.z), rad), vel = v.clone(), dt = 1 / 120;
+        let landed = -1;
+        for (let t = 0; t < T + 1.5; t += dt) {
+          vel.y -= GRAVITY * dt; cap.translate(stepD.copy(vel).multiplyScalar(dt));
+          const r = octree.capsuleIntersect(cap);
+          if (r) {
+            if (r.normal.y > 0.5 && vel.y <= 0 && t > T * 0.5) { cap.translate(r.normal.multiplyScalar(r.depth)); if (landed < 0) { landed = t; vel.x *= 0.1; vel.z *= 0.1; } vel.y = 0; }
+            else if (landed < 0) return false; // bumped something mid-flight
+            else { cap.translate(r.normal.multiplyScalar(r.depth)); vel.addScaledVector(r.normal, -r.normal.dot(vel)); }
+          }
+          if (landed >= 0 && t > landed + 0.5) break;
+        }
+        const f = cap.start; return landed >= 0 && Math.hypot(f.x - B.x, f.z - B.z) < 1.0 && Math.abs(f.y - rad - B.y) < 0.4 && !lavaAt(o3.set(f.x, f.y - rad, f.z));
+      };
+      if (!fly(0.33, 1.7) || !fly(RADIUS, HEIGHT)) return null;
+      return { v, T };
+    };
+    const near = (c, p, minD) => comps[c].filter(n => Math.hypot(n.p.x - p.x, n.p.z - p.z) >= minD && Math.hypot(n.p.x - p.x, n.p.z - p.z) < minD + 1.6 && Math.abs(n.p.y - p.y) < 0.4);
+    const cand = [];
+    const bigNodes = nodes.filter(n => big.has(compOf.get(n)));
+    for (const a of bigNodes) for (const b of bigNodes) {
+      const ca = compOf.get(a), cb = compOf.get(b); if (ca >= cb) continue;
+      const hd = Math.hypot(a.p.x - b.p.x, a.p.z - b.p.z), dy = Math.abs(a.p.y - b.p.y);
+      if (hd < 2.5 || hd > 10 || dy > 14) continue;
+      cand.push([hd + dy * 0.35, a, b]);
+    }
+    cand.sort((u, v) => u[0] - v[0]);
+    const root = new Map(); const find = c => { while (root.has(c) && root.get(c) !== c) c = root.get(c); return c; };
+    for (const c of big) root.set(c, c);
+    let tests = 0;
+    for (const [, a, b] of cand) {
+      if (tests > 4000) break;
+      const ra = find(compOf.get(a)), rb = find(compOf.get(b)); if (ra === rb) continue;
+      if (pads.some(pd => pd.p.distanceTo(a.p) < 4.5 || pd.p.distanceTo(b.p) < 4.5 || pd.to.distanceTo(a.p) < 2.5 || pd.to.distanceTo(b.p) < 2.5)) continue;
+      const bl = near(compOf.get(b), b.p, 2.2), al = near(compOf.get(a), a.p, 2.2); if (!bl.length || !al.length) continue;
+      tests++;
+      const ab = arc(a.p, bl[0].p), ba = ab && arc(b.p, al[0].p); if (!ab || !ba) continue;
+      pads.push({ p: a.p.clone(), to: bl[0].p.clone(), v: ab.v, T: ab.T }, { p: b.p.clone(), to: al[0].p.clone(), v: ba.v, T: ba.T });
+      a.n.push(bl[0]); b.n.push(al[0]); a.pad = b.pad = true;
+      root.set(ra, rb);
+    }
+  }
   // keep the biggest connected area (rooftops nobody can walk to are left out)
   let main = [];
   { const seen = new Set();
@@ -257,36 +317,42 @@ export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, 
   }
 
   const ahead = new THREE.Vector3(), sv = new THREE.Vector3();
-  const unsafe = p => { rr.set(o3.set(p.x, p.y + 0.5, p.z), DOWN); const h = octree.rayIntersect(rr); return !h || h.distance > 2.6 || lavaAt(h.position); };
-  function stepUp(b, move) { // climb stairs: lift, move, settle
-    const s0 = b.cap.start.clone(), e0 = b.cap.end.clone(), restore = () => { b.cap.start.copy(s0); b.cap.end.copy(e0); };
-    b.cap.translate(sv.set(0, 0.55, 0)); if (octree.capsuleIntersect(b.cap)) { restore(); return false; }
-    b.cap.translate(move); const r = octree.capsuleIntersect(b.cap); if (r && r.normal.y < 0.5) { restore(); return false; }
-    b.cap.translate(sv.set(0, -0.55, 0)); const g = octree.capsuleIntersect(b.cap); if (!g || g.normal.y < 0.5) { restore(); return false; }
-    b.cap.translate(g.normal.multiplyScalar(g.depth)); return true;
+  const unsafe = p => { rr.set(o3.set(p.x, p.y + 0.5, p.z), DOWN); const h = octree.rayIntersect(rr); return !h || h.distance > 1.25 || lavaAt(h.position); }; // no drops over ~0.75 m (stairs are fine)
+  const sn = new THREE.Vector3();
+  function stepUp(b, dir) { // stair snap: a step up to 0.55 m just ahead -> lift onto it
+    const feet = b.cap.start.y - RADIUS, ax = b.cap.start.x + dir.x * (RADIUS + 0.25), az = b.cap.start.z + dir.z * (RADIUS + 0.25);
+    rr.set(o3.set(ax, feet + 0.6, az), DOWN); const h = octree.rayIntersect(rr); if (!h) return false;
+    const rise = h.position.y - feet; if (rise < 0.03 || rise > 0.56 || h.triangle.getNormal(sn).y < 0.7) return false;
+    b.cap.translate(sv.set(0, rise + 0.02, 0)); if (octree.capsuleIntersect(b.cap)) { b.cap.translate(sv.set(0, -rise - 0.02, 0)); return false; }
+    return true;
   }
   function physics(b, dt) {
     const N = 3, h = dt / N;
+    b.padT = Math.max(0, (b.padT || 0) - dt); b.padCool = Math.max(0, (b.padCool || 0) - dt);
+    if (pads.length && b.onFloor && !b.padCool) for (const pd of pads) {
+      if (Math.hypot(pd.p.x - b.cap.start.x, pd.p.z - b.cap.start.z) < 1.0 && Math.abs(b.cap.start.y - RADIUS - pd.p.y) < 0.6) {
+        b.vel.copy(pd.v); b.padT = pd.T + 0.15; b.padCool = pd.T + 1.2; b.onFloor = false; b.groundT = 1; b.cap.translate(sv.set(0, 0.06, 0)); break; }
+    }
     for (let k = 0; k < N; k++) {
-      if (lavaAt) { // never walk (or drift mid-air) off a ledge: no big drops, no lava
+      if (lavaAt && !b.padT) { // never walk (or drift mid-air) off a ledge: no big drops, no lava
         const sp = Math.hypot(b.vel.x, b.vel.z);
         if (sp > 0.05) { ahead.set(b.cap.start.x + b.vel.x / sp * 0.8, b.cap.start.y - RADIUS + 0.1, b.cap.start.z + b.vel.z / sp * 0.8);
           if (unsafe(ahead)) { b.vel.x = 0; b.vel.z = 0; } }
       }
       b.vel.y -= GRAVITY * h;
-      if (!b.moving || !b.onFloor) { const damp = Math.exp(-(b.onFloor ? 8 : 0.4) * h); b.vel.x *= damp; b.vel.z *= damp; }
+      if (!b.padT && (!b.moving || !b.onFloor)) { const damp = Math.exp(-(b.onFloor ? 8 : 0.4) * h); b.vel.x *= damp; b.vel.z *= damp; }
       const wasOn = b.onFloor, s0 = b.cap.start.clone(), e0 = b.cap.end.clone();
       b.cap.translate(tmp.copy(b.vel).multiplyScalar(h));
       const r = octree.capsuleIntersect(b.cap);
       b.onFloor = false;
-      if (r && lavaAt && wasOn && r.normal.y < 0.5) { // stairs
-        const s1 = b.cap.start.clone(), e1 = b.cap.end.clone();
-        b.cap.start.copy(s0); b.cap.end.copy(e0);
-        if (stepUp(b, tmp.copy(b.vel).multiplyScalar(h).setY(0))) { b.onFloor = true; b.vel.y = 0; continue; }
-        b.cap.start.copy(s1); b.cap.end.copy(e1);
+      if (r && lavaAt && wasOn && r.normal.y < 0.5 && Math.hypot(b.vel.x, b.vel.z) > 0.3) { // stairs
+        const vx = b.vel.x, vz = b.vel.z; b.cap.start.copy(s0); b.cap.end.copy(e0);
+        if (stepUp(b, tmp.set(vx, 0, vz).normalize())) { b.onFloor = true; b.vel.y = 0; continue; }
+        b.cap.translate(tmp.set(vx, b.vel.y, vz).multiplyScalar(h));
       }
       if (r) {
         b.onFloor = r.normal.y > 0.5;
+        if (b.onFloor && b.padT && b.vel.y <= 0) { b.padT = 0; b.vel.x *= 0.1; b.vel.z *= 0.1; } // stick the landing
         if (!b.onFloor) b.vel.addScaledVector(r.normal, -r.normal.dot(b.vel)); else b.vel.y = Math.max(0, b.vel.y);
         if (r.depth >= 1e-10) b.cap.translate(r.normal.multiplyScalar(r.depth));
       }
@@ -488,6 +554,7 @@ export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, 
   }
 
   return {
+    pads,
     navPts: main.map(n => n.p), // every walkable spot in the main connected area
     list, blue, red,
     place,
