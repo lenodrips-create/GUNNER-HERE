@@ -314,6 +314,16 @@ if (MAPDEF.paint) map.traverse(o => {
   else hex = PROPS[(h + part * 3) % PROPS.length];
   o.material = paint(o.material, hex);
 });
+if (!MAPDEF.paint) { // seal the indoor map: solid walls just outside its edges, so gaps in the model show wall (not sky) and can't be walked through
+  const bb = new THREE.Box3().setFromObject(map), c = bb.getCenter(new THREE.Vector3()), sz = bb.getSize(new THREE.Vector3()), m = 0.4, H = sz.y;
+  const mat = new THREE.MeshBasicMaterial({ color: 0x3a1e0e, side: THREE.DoubleSide });
+  for (const [w, d, x, z] of [[sz.x + 2 * m, 0.2, c.x, bb.min.z - m], [sz.x + 2 * m, 0.2, c.x, bb.max.z + m], [0.2, sz.z + 2 * m, bb.min.x - m, c.z], [0.2, sz.z + 2 * m, bb.max.x + m, c.z]]) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(w, H, d), mat);
+    wall.position.set(x, c.y, z); wall.scale.divideScalar(MAPDEF.scale); wall.position.divideScalar(MAPDEF.scale); // map children live in map (scaled) space
+    map.add(wall);
+  }
+  map.updateMatrixWorld(true);
+}
 scene.add(map);
 worldOctree.fromGraphNode(map);
 
@@ -381,14 +391,14 @@ const LONG = size.x >= size.z ? 'x' : 'z', SIDE = LONG === 'x' ? 'z' : 'x';
 function teamSpawns(team) {
   const along = p => (p[LONG] - box.min[LONG]) / size[LONG], mid = box.min[SIDE] + size[SIDE] / 2;
   const back = p => team === 'blue' ? along(p) : 1 - along(p);
-  const pool = floorPts.filter(p => back(p) > 0.05 && back(p) < 0.3);
+  const pool = floorPts.filter(p => back(p) > 0.03 && back(p) < 0.38);
   const src = pool.length >= 3 ? pool : floorPts;
   // anchor: about an eighth of the way in from the back wall, toward the middle of that wall
   const anchor = src.reduce((a, p) => { const sc = Math.abs(back(p) - 0.12) * size[LONG] + Math.abs(p[SIDE] - mid) * 0.35; return !a || sc < a.sc ? { p, sc } : a; }, null).p;
   const out = [anchor];
   for (const p of [...src].sort((u, v) => u.distanceTo(anchor) - v.distanceTo(anchor))) {
     if (out.length >= 3) break;
-    if (out.every(q => q.distanceTo(p) > 3)) out.push(p);
+    if (out.every(q => q.distanceTo(p) > 6.5)) out.push(p); // teammates spread out
   }
   while (out.length < 3) out.push(anchor);
   return out;

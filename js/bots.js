@@ -246,9 +246,9 @@ export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, 
   const ahead = new THREE.Vector3();
   function physics(b, dt) {
     const N = 3, h = dt / N;
-    if (lavaBelow && b.onFloor) { // never step off a ledge into lava
+    if (lavaBelow) { // never step (or drift mid-air) off a ledge over lava
       const sp = Math.hypot(b.vel.x, b.vel.z);
-      if (sp > 0.2) { ahead.set(b.cap.start.x + b.vel.x / sp * 0.7, b.cap.start.y - RADIUS + 0.1, b.cap.start.z + b.vel.z / sp * 0.7);
+      if (sp > 0.2) { ahead.set(b.cap.start.x + b.vel.x / sp * 1.0, b.cap.start.y - RADIUS + 0.1, b.cap.start.z + b.vel.z / sp * 1.0);
         if (lavaBelow(ahead)) { b.vel.x = 0; b.vel.z = 0; } }
     }
     for (let k = 0; k < N; k++) {
@@ -367,7 +367,7 @@ export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, 
       const te = b.target.eye, flat = new THREE.Vector3(te.x - feet.x, 0, te.z - feet.z); const dist = flat.length(); flat.normalize();
       faceYaw = Math.atan2(flat.x, flat.z);
       b.strafeT -= dt;
-      if (b.strafeT <= 0) { b.strafeT = 0.35 + Math.random() * 0.8; b.strafe = Math.random() < 0.5 ? -1 : 1; if (grounded(b) && Math.random() < 0.22) b.vel.y = 7; }
+      if (b.strafeT <= 0) { b.strafeT = 0.35 + Math.random() * 0.8; b.strafe = Math.random() < 0.5 ? -1 : 1; if (!lavaBelow && grounded(b) && Math.random() < 0.22) b.vel.y = 7; } // no hopping around lava
       move.copy(flat).cross(up).multiplyScalar(b.strafe * 0.85);
       if (!feel(b, move.x, move.z, 0, 1.4)) { b.strafe *= -1; move.negate(); } // wall on that side: strafe the other way
       if (dist > 15) { // push in, following the walkable route
@@ -447,7 +447,7 @@ export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, 
     }
     if (b.stuckT > 0.45 && grounded(b)) {
       b.stuckT = 0; b.stuckN++; b.pathT = 0; b.fightPathT = 0; b.steerSide *= -1; b.steerT = 0;
-      if (b.stuckN === 1) b.vel.y = 7.5; // try hopping over it
+      if (b.stuckN === 1 && !lavaBelow) b.vel.y = 7.5; // try hopping over it (not near lava)
       else { // pick a nearby open spot it can see and go there first
         const cands = main.filter(nd => { const d = nd.p.distanceTo(feet); return d > 3 && d < 9; });
         for (let k = 0; k < 12 && cands.length; k++) {
