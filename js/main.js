@@ -4,12 +4,12 @@ import { Octree } from 'three/addons/math/Octree.js';
 import { Capsule } from 'three/addons/math/Capsule.js';
 import { createHUD } from './hud.js';
 import { createBots } from './bots.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ---- Tunables (world units = meters) ----
 // maps: picked on the map select screen (window.blixMap)
 const MAPS = {
   city: { file: 'models/map.glb', scale: 7.5, paint: true },  // ships at ~1/7.5 scale: cars ~4.5 m, crates ~1 m
-  lava: { file: 'models/lava.glb', scale: 6 },                // indoor lava factory with baked lighting (6x = original proportions)
   dock: { file: 'models/dock.glb', scale: 1 },                // shipping port (meters); the sea all around is off limits
 };
 const EYE_HEIGHT = 1.65;      // camera height above feet
@@ -101,7 +101,7 @@ function stepSnap(dir) {
   if (worldOctree.capsuleIntersect(player)) { player.translate(stepV.set(0, -rise - 0.02, 0)); return false; }
   return true;
 }
-const overWater = () => { const f = player.start.y - PLAYER_RADIUS, h = octHit(new THREE.Vector3(player.start.x, f + 0.6, player.start.z), DOWNV); return !h || h.point.y < waterY + 0.4; };
+const overWater = () => { const f = player.start.y - PLAYER_RADIUS, h = octHit(new THREE.Vector3(player.start.x, f + 0.6, player.start.z), DOWNV); return !h || h.point.y < Math.max(waterY + 0.4, dockG - 1.2); }; // off the road
 function updatePlayer(dt) {
   padFlight = Math.max(0, padFlight - dt); padCool = Math.max(0, padCool - dt);
   if (bots && bots.pads.length && onFloor && !padCool && alive) for (const pd of bots.pads) { // launch pads
@@ -129,7 +129,7 @@ function updatePlayer(dt) {
     if (stepSnap(move.clone().setY(0).normalize())) { velocity.x = v0.x; velocity.z = v0.z; velocity.y = 0; player.translate(move.setY(0)); collide(); onFloor = true; }
     else { player.start.copy(s1); player.end.copy(e1); }
   }
-  if (DOCK && overWater()) { // the border: you can't go out over the water (only the sideways part of the move is undone, so falling still works)
+  if (DOCK && overWater()) { // backup for the barrier (e.g. a grapple over it): you can't go off the road (only the sideways part of the move is undone, so falling still works)
     player.translate(stepV.set(s0.x - player.start.x, 0, s0.z - player.start.z)); velocity.x = 0; velocity.z = 0;
   }
   if (onFloor && !wasOnFloor && padAir) { velocity.x *= 0.1; velocity.z *= 0.1; padFlight = 0; padAir = false; } // stick the landing
@@ -319,8 +319,8 @@ const paint = (src, hex) => {
 const meshBox = new THREE.Box3(), meshSize = new THREE.Vector3();
 // lava map: keep its own textures + baked light; the lava gets the lava texture and flows slowly
 const lavaMeshes = [];
-const lavaTex = new THREE.TextureLoader().load('images/lava.jpg');
-lavaTex.wrapS = lavaTex.wrapT = THREE.MirroredRepeatWrapping; lavaTex.colorSpace = THREE.SRGBColorSpace; lavaTex.repeat.set(0.5, 0.5);
+const lavaTex = INDOOR ? new THREE.TextureLoader().load('images/lava.jpg') : null;
+if (lavaTex) { lavaTex.wrapS = lavaTex.wrapT = THREE.MirroredRepeatWrapping; lavaTex.colorSpace = THREE.SRGBColorSpace; lavaTex.repeat.set(0.5, 0.5); }
 if (INDOOR) map.traverse(o => {
   if (!o.isMesh) return;
   const m = o.material;
@@ -389,6 +389,34 @@ const lavaRay2 = new THREE.Raycaster(); lavaRay2.far = 80;
 const lavaBelow = lavaMeshes.length ? p => { lavaRay2.set(lavaO.set(p.x, p.y + 0.5, p.z), DOWNV); const l = lavaRay2.intersectObjects(lavaMeshes, false)[0]; if (!l) return false;
   const f = octHit(lavaO.clone(), DOWNV); return !f || f.distance >= l.distance - 0.05; } : null;
 // indoor map: only spots under the roof count (no spawning on top of the building)
+// dock: a solid barrier along the road wherever the quay drops away (to the rocks, the drydock or the sea): nobody walks off the road
+let dockG = -1e9;
+if (DOCK) {
+  const C = 1.5, NX = Math.ceil(size.x / C), NZ = Math.ceil(size.z / C), nrm = new THREE.Vector3(), o = new THREE.Vector3(), surf = [], hist = new Map();
+  for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) {
+    const x = box.min.x + (i + 0.5) * C, z = box.min.z + (j + 0.5) * C, ys = []; let y = box.max.y + 1;
+    for (let k = 0; k < 6; k++) { const h = octHit(o.set(x, y, z), DOWNV); if (!h) break;
+      if (h.triangle.getNormal(nrm).y > 0.6 && h.point.y > waterY + 0.3) { ys.push(h.point.y); const r = Math.round(h.point.y * 2) / 2; hist.set(r, (hist.get(r) || 0) + 1); }
+      y = h.point.y - 0.3; }
+    surf.push(ys);
+  }
+  dockG = [...hist].sort((a, b) => b[1] - a[1])[0][0]; // the road level (most common floor height)
+  const S = (i, j) => i < 0 || j < 0 || i >= NX || j >= NZ ? [] : surf[i * NZ + j];
+  const road = (i, j) => S(i, j).find(y => Math.abs(y - dockG) < 1.2);
+  const drop = (i, j) => S(i, j).every(y => y < dockG - 1.2);
+  const parts = [];
+  for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) { const y0 = road(i, j); if (y0 === undefined) continue;
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (drop(i + di, j + dj)) {
+      const g = new THREE.BoxGeometry(di ? 0.25 : C + 0.25, 1.4, di ? C + 0.25 : 0.25);
+      g.translate(box.min.x + (i + 0.5 + di * 0.5) * C - di * 0.12, y0 + 0.7, box.min.z + (j + 0.5 + dj * 0.5) * C - dj * 0.12); parts.push(g); } }
+  if (parts.length) {
+    const bar = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ color: 0xffc21a, roughness: 0.8, emissive: 0x332200 }));
+    bar.castShadow = bar.receiveShadow = true; bar.name = 'Border'; map.add(bar); bar.updateMatrixWorld(true);
+    const barOct = new Octree().fromGraphNode(bar), oc = worldOctree.capsuleIntersect.bind(worldOctree), og = worldOctree.getRayTriangles.bind(worldOctree);
+    worldOctree.capsuleIntersect = c => { const a = oc(c), b = barOct.capsuleIntersect(c); return !a ? b : !b ? a : b.depth > a.depth ? b : a; };
+    worldOctree.getRayTriangles = (r, t) => { og(r, t); return barOct.getRayTriangles(r, t); };
+  }
+}
 const okSpot = DOCK ? p => !lavaBelow(p) : MAPDEF.paint ? null : p => { if (lavaAt(p)) return false; const h = octHit(new THREE.Vector3(p.x, p.y + 0.5, p.z), UPV); return !!h && h.distance < box.max.y - p.y - 1.2; }; // a real ceiling, not the lid
 console.log('map bounds', box.min.toArray(), box.max.toArray(), 'size', size.toArray());
 
@@ -1137,7 +1165,7 @@ function animate() {
   const playing = overlay.classList.contains('hidden');
   if (playing) bots.update(realDt, inGame && phase === 'live');
   for (const r of padRings) { const k = (nowS() * 1.2 + r.id * 0.37) % 1; r.position.y = 0.1 + k * 1.6; r.scale.setScalar(1 - k * 0.4); r.material.opacity = 1 - k; }
-  if (lavaMeshes.length) { lavaTex.offset.x += realDt * 0.012; lavaTex.offset.y += realDt * 0.007; } // lava flows
+  if (lavaTex) { lavaTex.offset.x += realDt * 0.012; lavaTex.offset.y += realDt * 0.007; } // lava flows
   if (waterTex) { waterTex.offset.x += realDt * 0.02; waterTex.offset.y += realDt * 0.011; } // water ripples along
   if (playing && inGame) {
     phaseT += realDt;
