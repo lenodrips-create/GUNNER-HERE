@@ -10,7 +10,7 @@ const HEIGHT = 1.95, RADIUS = 0.4, HP = 100;
 const SHIRT = '#2cf51c', PANTS = '#8f8a8a'; // pistol sleeve green / pistol grey
 export const TEAM_COLOR = { blue: 0x16a8ff, red: 0xff2a4f };
 
-export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, sound, prepViewMat, GRAVITY, player, onKill, onHitPlayer, okSpot = null, lavaAt = null, lavaBelow = null }) {
+export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, sound, prepViewMat, GRAVITY, player, onKill, onHitPlayer, okSpot = null, lavaAt = null, lavaBelow = null, indoor = false, dock = false }) {
   // ---------- arms + pistol, baked from the gun model ----------
   const src = armsGltf.scene; src.updateMatrixWorld(true);
   let armL = null, armR = null, gunMat = null; const gunGeos = [];
@@ -75,7 +75,7 @@ export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, 
   // ---------- navigation: every walkable surface (ground, ramps, stairs, raised decks) ----------
   const size = box.getSize(new THREE.Vector3());
   const LONG = size.x >= size.z ? 'x' : 'z', SIDE = LONG === 'x' ? 'z' : 'x';
-  const CELL = lavaAt ? 1.0 : 1.5, NX = Math.floor(size.x / CELL), NZ = Math.floor(size.z / CELL);
+  const CELL = indoor ? 1.0 : 1.5, NX = Math.floor(size.x / CELL), NZ = Math.floor(size.z / CELL);
   const rr = new THREE.Ray(), dirV = new THREE.Vector3(), DOWN = new THREE.Vector3(0, -1, 0), nrm = new THREE.Vector3(), o3 = new THREE.Vector3();
   const probe = new Capsule(new THREE.Vector3(), new THREE.Vector3(), 0.42); // a bit wider than a bot
   const nodes = [], cols = new Map();
@@ -86,7 +86,7 @@ export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, 
       rr.set(o3.set(x, y, z), DOWN); const h = octree.rayIntersect(rr); if (!h) break;
       const p = h.position; h.triangle.getNormal(nrm);
       if ((lavaAt ? nrm.y : Math.abs(nrm.y)) > 0.7) { // flat enough to walk on (~45°); indoor map: must face up (not the top of a ceiling)
-        probe.start.set(x, p.y + (lavaAt ? 1.1 : 0.7), z); probe.end.set(x, p.y + 1.75, z); // indoor map: clear of the next stair step
+        probe.start.set(x, p.y + (indoor ? 1.1 : 0.7), z); probe.end.set(x, p.y + 1.75, z); // indoor map: clear of the next stair step
         if (!octree.capsuleIntersect(probe) && (!okSpot || okSpot(p))) { const nd = { i: nodes.length, p: p.clone(), n: [] }; nd.p.nd = nd; nodes.push(nd); col.push(nd); }
       }
       y = p.y - 0.3;
@@ -95,7 +95,7 @@ export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, 
   }
   function clear(a, b, h) {
     dirV.subVectors(b, a); const d = dirV.length(); dirV.divideScalar(d);
-    for (const off of lavaAt ? [-0.3, 0, 0.3] : [-0.46, 0.46]) { // gaps must fit a bot with room to spare
+    for (const off of indoor ? [-0.3, 0, 0.3] : [-0.46, 0.46]) { // gaps must fit a bot with room to spare
       const side = new THREE.Vector3(-dirV.z, 0, dirV.x).normalize().multiplyScalar(off);
       rr.set(new THREE.Vector3(a.x, a.y + h, a.z).add(side), dirV);
       const hit = octree.rayIntersect(rr); if (hit && hit.distance < d) return false;
@@ -122,7 +122,7 @@ export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, 
         const dy = Math.abs(o.p.y - nd.p.y), hd = Math.hypot(o.p.x - nd.p.x, o.p.z - nd.p.z);
         if (dy > hd * 0.85 + 0.35) continue; // too steep: wall or ledge
         let g1, c1, c2;
-        if (lavaAt && dy > 0.25) { // stairs: every rise along the way is a climbable step, head room above the top
+        if (indoor && dy > 0.25) { // stairs: every rise along the way is a climbable step, head room above the top
           const top = Math.max(nd.p.y, o.p.y), A = new THREE.Vector3(nd.p.x, top, nd.p.z), B = new THREE.Vector3(o.p.x, top, o.p.z);
           g1 = stairsOk(nd.p, o.p); c1 = g1 && clear(A, B, 0.7); c2 = c1 && clear(A, B, 1.5);
         } else { g1 = groundUnder(nd.p, o.p); c1 = clear(nd.p, o.p, 0.7); c2 = clear(nd.p, o.p, 1.5); }
@@ -132,7 +132,7 @@ export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, 
   }
   // indoor map: floors that don't connect by walking get launch pads (both ways), placed where a clear jump arc joins them
   const pads = [];
-  if (lavaAt) {
+  if (indoor) {
     const compOf = new Map(), comps = [];
     for (const st of nodes) { if (compOf.has(st)) continue; const c = [st]; compOf.set(st, comps.length);
       for (let k = 0; k < c.length; k++) for (const nb of c[k].n) if (!compOf.has(nb)) { compOf.set(nb, comps.length); c.push(nb); } comps.push(c); }
@@ -196,7 +196,7 @@ export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, 
     for (const st of nodes) { if (seen.has(st)) continue; const comp = [st]; seen.add(st);
       for (let k = 0; k < comp.length; k++) for (const nb of comp[k].n) if (!seen.has(nb)) { seen.add(nb); comp.push(nb); }
       if (comp.length > main.length) main = comp; } }
-  const GROUND = box.min.y + 0.6;
+  const GROUND = dock && main.length ? [...main.map(n => n.p.y)].sort((a, b) => a - b)[main.length >> 1] + 0.6 : box.min.y + 0.6; // dock: the quay level
   const nearestNode = (v, mustSee = false) => { // closest walkable spot; for a start point, one the bot can actually walk straight to
     const top = [];
     for (const nd of main) {

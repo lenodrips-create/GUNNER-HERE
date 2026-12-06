@@ -22,7 +22,7 @@
         if (!window.blixMap) { window.blixMap = id; res(id); }
         return true;
       };
-      window.blixAutoGo = q.get('go') && (q.get('map') === 'lava' || q.get('map') === 'city') ? q.get('map') : null; })();
+      window.blixAutoGo = q.get('go') && ['city', 'lava', 'dock'].includes(q.get('map')) ? q.get('map') : null; })();
   </script>
 </head>
 <body>
@@ -91,7 +91,7 @@
   <div id="quit"><div><h2>Thanks for playing BLIX</h2><p>Close the tab to quit · click to go back</p></div></div>
 
   <div id="mapsel"><div class="ms-in"><h2>SELECT MAP</h2>
-    <div class="ms-row"><button class="ms-b c" data-map="city">CITY</button><button class="ms-b l" data-map="lava">LAVA</button></div>
+    <div class="ms-row"><button class="ms-b c" data-map="city">CITY</button><button class="ms-b l" data-map="lava">LAVA</button><button class="ms-b d" data-map="dock">DOCK</button></div>
     <button class="ms-back" data-msback>BACK</button></div></div>
   <script src="js/sfx.js"></script>
   <script src="js/menu.js"></script>

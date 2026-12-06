@@ -10,6 +10,7 @@ import { createBots } from './bots.js';
 const MAPS = {
   city: { file: 'models/map.glb', scale: 7.5, paint: true },  // ships at ~1/7.5 scale: cars ~4.5 m, crates ~1 m
   lava: { file: 'models/lava.glb', scale: 6 },                // indoor lava factory with baked lighting (6x = original proportions)
+  dock: { file: 'models/dock.glb', scale: 1 },                // shipping port (meters); the sea all around is off limits
 };
 const EYE_HEIGHT = 1.65;      // camera height above feet
 const PLAYER_RADIUS = 0.35;
@@ -100,6 +101,7 @@ function stepSnap(dir) {
   if (worldOctree.capsuleIntersect(player)) { player.translate(stepV.set(0, -rise - 0.02, 0)); return false; }
   return true;
 }
+const overWater = () => { const f = player.start.y - PLAYER_RADIUS, h = octHit(new THREE.Vector3(player.start.x, f + 0.6, player.start.z), DOWNV); return !h || h.point.y < waterY + 0.4; };
 function updatePlayer(dt) {
   padFlight = Math.max(0, padFlight - dt); padCool = Math.max(0, padCool - dt);
   if (bots && bots.pads.length && onFloor && !padCool && alive) for (const pd of bots.pads) { // launch pads
@@ -126,6 +128,9 @@ function updatePlayer(dt) {
     player.start.copy(s0); player.end.copy(e0);
     if (stepSnap(move.clone().setY(0).normalize())) { velocity.x = v0.x; velocity.z = v0.z; velocity.y = 0; player.translate(move.setY(0)); collide(); onFloor = true; }
     else { player.start.copy(s1); player.end.copy(e1); }
+  }
+  if (DOCK && overWater()) { // the border: you can't go out over the water (only the sideways part of the move is undone, so falling still works)
+    player.translate(stepV.set(s0.x - player.start.x, 0, s0.z - player.start.z)); velocity.x = 0; velocity.z = 0;
   }
   if (onFloor && !wasOnFloor && padAir) { velocity.x *= 0.1; velocity.z *= 0.1; padFlight = 0; padAir = false; } // stick the landing
   if (lavaAt && onFloor && lavaAt(player.start.clone().setY(player.start.y - PLAYER_RADIUS))) { // lava: instant death
@@ -285,7 +290,7 @@ const [, mapGltf, gunGltf, skyGltf, xbowGltf, enemyGltf, gun2Gltf, sniperGltf] =
 ]);
 
 // Map
-const MAPID = window.blixMap, MAPDEF = MAPS[MAPID];
+const MAPID = window.blixMap, MAPDEF = MAPS[MAPID], INDOOR = MAPID === 'lava', DOCK = MAPID === 'dock';
 window.blixMapLoaded = MAPID;
 const map = mapGltf.scene;
 map.scale.setScalar(MAPDEF.scale);
@@ -316,7 +321,7 @@ const meshBox = new THREE.Box3(), meshSize = new THREE.Vector3();
 const lavaMeshes = [];
 const lavaTex = new THREE.TextureLoader().load('images/lava.jpg');
 lavaTex.wrapS = lavaTex.wrapT = THREE.MirroredRepeatWrapping; lavaTex.colorSpace = THREE.SRGBColorSpace; lavaTex.repeat.set(0.5, 0.5);
-if (!MAPDEF.paint) map.traverse(o => {
+if (INDOOR) map.traverse(o => {
   if (!o.isMesh) return;
   const m = o.material;
   if (/lava/i.test(m.name)) { o.material = new THREE.MeshBasicMaterial({ map: lavaTex, side: THREE.DoubleSide, fog: false }); lavaMeshes.push(o); return; }
@@ -342,7 +347,19 @@ if (MAPDEF.paint) map.traverse(o => {
   else hex = PROPS[(h + part * 3) % PROPS.length];
   o.material = paint(o.material, hex);
 });
-if (!MAPDEF.paint) { // seal the indoor map: solid walls just outside its edges, so gaps in the model show wall (not sky) and can't be walked through
+// dock: keep the port's textures; the sea gets the water texture, gently moving. The sea is not part of the level (no collision): you can't go in it
+let waterY = -1e9, waterTex = null;
+if (DOCK) {
+  let water = null;
+  map.traverse(o => { if (!o.isMesh) return; if (o.name === 'Water') { water = o; return; } o.castShadow = o.receiveShadow = true; o.material.side = THREE.DoubleSide; });
+  if (water) { water.geometry.computeBoundingBox(); waterY = new THREE.Box3().setFromObject(water).max.y; water.removeFromParent(); }
+  const lb = new THREE.Box3().setFromObject(map), lc = lb.getCenter(new THREE.Vector3());
+  waterTex = new THREE.TextureLoader().load('images/water.jpg'); waterTex.wrapS = waterTex.wrapT = THREE.MirroredRepeatWrapping; waterTex.colorSpace = THREE.SRGBColorSpace;
+  const W = 1800; waterTex.repeat.set(W / 14, W / 14);
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(W, W), new THREE.MeshBasicMaterial({ map: waterTex }));
+  sea.rotation.x = -Math.PI / 2; sea.position.set(lc.x, waterY, lc.z); sea.name = 'Water'; scene.add(sea); sea.updateMatrixWorld(true); lavaMeshes.push(sea);
+}
+if (INDOOR) { // seal the indoor map: solid walls just outside its edges, so gaps in the model show wall (not sky) and can't be walked through
   const bb = new THREE.Box3().setFromObject(map), c = bb.getCenter(new THREE.Vector3()), sz = bb.getSize(new THREE.Vector3()), m = 0.4, H = sz.y;
   const mat = new THREE.MeshBasicMaterial({ color: 0x3a1e0e, side: THREE.DoubleSide });
   for (const [w, h, d, x, y, z] of [[sz.x + 2 * m, H, 0.2, c.x, c.y, bb.min.z - m], [sz.x + 2 * m, H, 0.2, c.x, c.y, bb.max.z + m], [0.2, H, sz.z + 2 * m, bb.min.x - m, c.y, c.z], [0.2, H, sz.z + 2 * m, bb.max.x + m, c.y, c.z],
@@ -372,7 +389,7 @@ const lavaRay2 = new THREE.Raycaster(); lavaRay2.far = 80;
 const lavaBelow = lavaMeshes.length ? p => { lavaRay2.set(lavaO.set(p.x, p.y + 0.5, p.z), DOWNV); const l = lavaRay2.intersectObjects(lavaMeshes, false)[0]; if (!l) return false;
   const f = octHit(lavaO.clone(), DOWNV); return !f || f.distance >= l.distance - 0.05; } : null;
 // indoor map: only spots under the roof count (no spawning on top of the building)
-const okSpot = MAPDEF.paint ? null : p => { if (lavaAt(p)) return false; const h = octHit(new THREE.Vector3(p.x, p.y + 0.5, p.z), UPV); return !!h && h.distance < box.max.y - p.y - 1.2; }; // a real ceiling, not the lid
+const okSpot = DOCK ? p => !lavaBelow(p) : MAPDEF.paint ? null : p => { if (lavaAt(p)) return false; const h = octHit(new THREE.Vector3(p.x, p.y + 0.5, p.z), UPV); return !!h && h.distance < box.max.y - p.y - 1.2; }; // a real ceiling, not the lid
 console.log('map bounds', box.min.toArray(), box.max.toArray(), 'size', size.toArray());
 
 // Spawn: sample a grid of downward rays, take the open floor spot closest to center
@@ -389,7 +406,7 @@ if (MAPDEF.paint) for (let i = -6; i <= 6; i++) for (let j = -6; j <= 6; j++) {
 spawn.copy(best ? best.p : center).add(new THREE.Vector3(0, 0.05, 0));
 // open ground spots across the map (enemy spawns, wander targets, safe respawns)
 const floorPts = [];
-for (let i = 0; i <= 28; i++) for (let j = 0; j <= 28; j++) {
+if (!DOCK) for (let i = 0; i <= 28; i++) for (let j = 0; j <= 28; j++) {
   const x = box.min.x + (i + 0.5) * size.x / 29.5, z = box.min.z + (j + 0.5) * size.z / 29.5;
   ray.set(new THREE.Vector3(x, box.max.y + 5, z), new THREE.Vector3(0, -1, 0));
   const hit = ray.intersectObject(map, true)[0];
@@ -398,7 +415,7 @@ for (let i = 0; i <= 28; i++) for (let j = 0; j <= 28; j++) {
   if (worldOctree.capsuleIntersect(probe)) continue; // too close to a wall
   const fp = hit.point.clone(); fp.gi = i; fp.gj = j; floorPts.push(fp);
 }
-if (!MAPDEF.paint) { // every walkable layer, not lava, under the roof, room to stand
+if (INDOOR) { // every walkable layer, not lava, under the roof, room to stand
   const nrm = new THREE.Vector3();
   for (let i = 0; i <= 28; i++) for (let j = 0; j <= 28; j++) {
     const x = box.min.x + (i + 0.5) * size.x / 29.5, z = box.min.z + (j + 0.5) * size.z / 29.5;
@@ -429,8 +446,21 @@ function indoorSpawns() { // us: top floor, enemies: bottom floor, as far apart 
     while (out.length < 3) out.push(anchor); return out; };
   return { blue: group(blueA, top), red: group(redA, bot) };
 }
+function dockSpawns() { // dock: the two teams start at opposite ends of the port, on the ground, as far apart as possible
+  const ys = floorPts.map(p => p.y).sort((a, b) => a - b), gy = ys[ys.length >> 1];
+  const pool = floorPts.filter(p => Math.abs(p.y - gy) < 0.6);
+  let A = pool[0], B = pool[0], best = -1;
+  const ext = (k, sgn) => pool.reduce((a, p) => !a || sgn * p[k] > sgn * a[k] ? p : a, null);
+  for (const [a, b] of [[ext('x', -1), ext('x', 1)], [ext('z', -1), ext('z', 1)]]) { const d = (a.x - b.x) ** 2 + (a.z - b.z) ** 2; if (d > best) { best = d; A = a; B = b; } }
+  const inward = (p, q) => { const c = new THREE.Vector3().lerpVectors(p, q, 0.04); return pool.reduce((a, r) => !a || r.distanceToSquared(c) < a.distanceToSquared(c) ? r : a, null); }; // a little off the edge
+  const group = anchor => { const out = [anchor];
+    for (const p of [...pool].sort((u, v) => u.distanceTo(anchor) - v.distanceTo(anchor))) { if (out.length >= 3) break; if (out.every(q => q.distanceTo(p) > 5)) out.push(p); }
+    while (out.length < 3) out.push(anchor); return out; };
+  return { blue: group(inward(A, B)), red: group(inward(B, A)) };
+}
 function teamSpawns(team) {
-  if (!MAPDEF.paint) { if (!farSpawns) farSpawns = indoorSpawns(); return farSpawns[team]; }
+  if (INDOOR) { if (!farSpawns) farSpawns = indoorSpawns(); return farSpawns[team]; }
+  if (DOCK) { if (!farSpawns) farSpawns = dockSpawns(); return farSpawns[team]; }
   const along = p => (p[LONG] - box.min[LONG]) / size[LONG], mid = box.min[SIDE] + size[SIDE] / 2;
   const back = p => team === 'blue' ? along(p) : 1 - along(p);
   const pool = floorPts.filter(p => back(p) > 0.03 && back(p) < 0.38);
@@ -867,12 +897,12 @@ document.addEventListener('keydown', e => {
   if (e.code === 'KeyF') shoot();
 });
 
-HUD = createHUD({ renderer, scene, map, box, cutY: MAPDEF.paint ? null : box.min.y + size.y * 0.62 });
+HUD = createHUD({ renderer, scene, map, box, cutY: INDOOR ? box.min.y + size.y * 0.62 : null });
 // you, as the bots see you
 const me = { team: 'blue', isBot: false, name: 'You',
   get alive() { return alive; }, get eye() { return player.end.clone(); }, get pos() { return player.start; }, get speed() { return Math.hypot(velocity.x, velocity.z); } };
 const bots = createBots({
-  scene, box, octree: worldOctree, enemyGltf, armsGltf: gun2Gltf, floorPts, prepViewMat, GRAVITY, sound, player: me, okSpot, lavaAt, lavaBelow,
+  scene, box, octree: worldOctree, enemyGltf, armsGltf: gun2Gltf, floorPts, prepViewMat, GRAVITY, sound, player: me, okSpot, lavaAt, lavaBelow, indoor: INDOOR, dock: DOCK,
   onHitPlayer: (dmg, by) => { if (!alive || phase !== 'live') return; HUD.hurtFrom(() => by.pos); hurt(dmg, by); },
   onKill: (by, victim) => {
     HUD.feed(by ? by.name : '', by ? by.team : '', victim.name, victim.team);
@@ -890,8 +920,9 @@ for (const pd of bots.pads) {
   ring.rotation.x = Math.PI / 2; ring.position.y = 0.1;
   g.add(disc, ring); scene.add(g); padRings.push(ring);
 }
-if (!MAPDEF.paint && bots.navPts.length > 20) { // indoor map: spawns only where the bots can walk to (no beams, no outside ledges)
+if (!MAPDEF.paint && bots.navPts.length > 20) { // indoor map / dock: spawns only where the bots can walk to (no beams, no outside ledges, not over water)
   floorPts.splice(0, floorPts.length, ...bots.navPts.filter(p => okSpot(p)));
+  farSpawns = null;
   spawn.copy(floorPts.reduce((a, p) => !a || p.distanceToSquared(center) < a.distanceToSquared(center) ? p : a, null)).add(new THREE.Vector3(0, 0.05, 0));
 }
 
@@ -1107,6 +1138,7 @@ function animate() {
   if (playing) bots.update(realDt, inGame && phase === 'live');
   for (const r of padRings) { const k = (nowS() * 1.2 + r.id * 0.37) % 1; r.position.y = 0.1 + k * 1.6; r.scale.setScalar(1 - k * 0.4); r.material.opacity = 1 - k; }
   if (lavaMeshes.length) { lavaTex.offset.x += realDt * 0.012; lavaTex.offset.y += realDt * 0.007; } // lava flows
+  if (waterTex) { waterTex.offset.x += realDt * 0.02; waterTex.offset.y += realDt * 0.011; } // water ripples along
   if (playing && inGame) {
     phaseT += realDt;
     if (phase === 'live' && HUD.timeLeft <= 0) { const b = teamAlive('blue'), r = teamAlive('red'); endRound(b > r ? 'blue' : r > b ? 'red' : null); } // time up: more players left wins
