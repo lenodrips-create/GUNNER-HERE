@@ -20,6 +20,9 @@
     left: '<path d="M40 14 20 30l20 16z" fill="#fff"/>',
     right: '<path d="M20 14 40 30 20 46z" fill="#fff"/>',
     down: '<path d="M14 22h32L30 40z" fill="#fff"/>',
+    city: '<g fill="#fff"><path fill-rule="evenodd" d="M20 12h20v44H20zM24 17h4v5h-4zm8 0h4v5h-4zm-8 9h4v5h-4zm8 0h4v5h-4zm-8 9h4v5h-4zm8 0h4v5h-4zM27 46h6v10h-6z"/><path d="M28 4h4v8h-4z"/><path fill-rule="evenodd" d="M4 26h14v30H4zm4 6h6v4H8zm0 9h6v4H8z"/><path fill-rule="evenodd" d="M42 22h14v34H42zm4 6h6v4h-6zm0 9h6v4h-6zm0 9h6v4h-6z"/><path d="M2 54h56v4H2z"/></g>',
+    anchor: '<g fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><circle cx="30" cy="10" r="5.5"/><path d="M30 16v38M19 24h22M10 36c2 11 10 18 20 18s18-7 20-18"/></g><path d="M3 38l8-9 7 10zM57 38l-8-9-7 10z" fill="#fff"/>',
+    larrow: '<path d="M6 30 28 8v13h26v18H28v13z" fill="#fff" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>',
     plus: '<path d="M30 14v32M14 30h32" stroke="#a9b8ff" stroke-width="7" stroke-linecap="round"/>',
   };
   const svg = (name, size, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 60 60" width="${size}" height="${size}" aria-hidden="true">${ICON[name]}</svg>`;
@@ -48,6 +51,16 @@
       <text x="452" y="300" fill="url(#lgShade)" opacity=".18"><tspan>BLIX</tspan></text>
     </g>
     <defs><linearGradient id="lgShade" x1="0" y1="0" x2="0" y2="1"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#1a2a6c"/></linearGradient></defs>
+  </svg>`;
+
+  const TITLE = `<svg class="logo-svg" viewBox="0 0 1000 330" aria-label="Select map">
+    <polygon points="${burst(60, 62, 935, 262, 38, 11, 24)}" fill="#18c6ff" transform="rotate(-2 500 165) translate(-30 16)"/>
+    <polygon points="${burst(82, 46, 958, 250, 36, 5, 22)}" fill="#ff1f9e" transform="rotate(-3 500 165)"/>
+    <g transform="rotate(-4 500 165)" font-family="'Lilita One', 'Russo One', sans-serif" font-size="140" text-anchor="middle">
+      <text x="515" y="212" fill="#0b0b14" stroke="#0b0b14" stroke-width="24" stroke-linejoin="round" transform="translate(6 11)">SELECT MAP</text>
+      <text x="515" y="212" fill="none" stroke="#0b0b14" stroke-width="24" stroke-linejoin="round">SELECT MAP</text>
+      <text x="515" y="212"><tspan fill="#fff">SELECT </tspan><tspan fill="#ffd000">MAP</tspan></text>
+    </g>
   </svg>`;
 
   // ---------- backgrounds ----------
@@ -143,6 +156,18 @@
         <span class="face"><span class="bslab"><span class="bicon">${svg('back', 46)}</span><span class="blbl">BACK</span></span></span>
       </button>
     </div>`;
+  // map select (design space 1672 x 941, laid out like the artwork)
+  const mapBtn = (attr, color, kind, icon, label, x, y, w, h, i) => `
+    <button class="btn mbtn mapbtn ${kind} ${color}" ${attr} style="${pos(x, y, w, h)};--i:${i}" aria-label="${label.toLowerCase()}">
+      <span class="face"><span class="slab"><span class="icon">${svg(icon, kind === 'map' ? 92 : 74)}</span><span class="lbl">${label}</span></span><span class="shine"></span></span>
+    </button>`;
+  const MAPS = `
+    <div class="stage" style="width:1672px;height:941px">
+      <div class="logo" style="${pos(388, 6, 900, 297)}">${TITLE}</div>
+      ${mapBtn('data-map="city"', 'cyan', 'map', 'city', 'CITY', 520, 390, 628, 126, 0)}
+      ${mapBtn('data-map="dock"', 'green', 'map', 'anchor', 'DOCK', 520, 533, 628, 126, 1)}
+      ${mapBtn('data-go="main"', 'purple', 'mback', 'larrow', 'BACK', 580, 686, 510, 114, 2)}
+    </div>`;
   const LOAD = `
     <div class="stage" style="width:1672px;height:941px">
       <div class="logo" style="${pos(436, 190, 800, 338)}">${LOGO}</div>
@@ -154,11 +179,13 @@
   menu.innerHTML = `
     <section class="scr" id="s-main">${BLUE_BG('main')}${MAIN}</section>
     <section class="scr" id="s-sub">${BLUE_BG('sub')}${SUB}</section>
+    <section class="scr" id="s-maps">${BLUE_BG('main')}${MAPS}</section>
     <section class="scr" id="s-loading">${LOAD_BG}${LOAD}</section>`;
   const $ = (q, r = menu) => r.querySelector(q);
   const SCR = {
     main: { scr: $('#s-main'), w: 1536, h: 1024, safe: [30, 40, 930, 965], align: 0.22 },
     sub: { scr: $('#s-sub'), w: 1672, h: 941, safe: [40, 0, 1610, 912], align: 0.5 },
+    maps: { scr: $('#s-maps'), w: 1672, h: 941, safe: [360, 20, 1312, 812], align: 0.5 },
     loading: { scr: $('#s-loading'), w: 1672, h: 941, safe: [340, 170, 1330, 770], align: 0.5 },
   };
   for (const s of Object.values(SCR)) s.st = $('.stage', s.scr);
@@ -313,6 +340,7 @@
     if (target === 'quit') { quit.classList.add('on'); return; }
     if (pages[target]) { showPage(target, cur !== SCR.sub); showScreen(SCR.sub); return; }
     if (target === 'main') showScreen(SCR.main);
+    if (target === 'maps') showScreen(SCR.maps);
     if (target === 'loading') { showScreen(SCR.loading); runLoading(); }
   }
   function close() {
@@ -321,20 +349,19 @@
   }
   menu.addEventListener('click', e => {
     const m = e.target.closest('[data-mode]'); if (m) { window.blixModePick = m.dataset.mode; showMode(); return; } // 3v3 / 1v1, next to PLAY
+    const mb = e.target.closest('[data-map]');
+    if (mb) { // map picked: load it
+      try { const r = document.body.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch {} // aim works straight away in game
+      if (window.blixPickMap(mb.dataset.map)) go('loading');
+      return;
+    }
     const t = e.target.closest('[data-go]'); if (!t) return;
-    if (t.dataset.go === 'loading' && (!window.blixInGame || window.blixModePick !== window.blixMode)) { mapsel.classList.add('on'); return; } // pick a map first (also when switching mode mid-game)
+    if (t.dataset.go === 'loading' && (!window.blixInGame || window.blixModePick !== window.blixMode)) { go('maps'); return; } // pick a map first (also when switching mode mid-game)
     go(t.dataset.go);
   });
-  const mapsel = document.getElementById('mapsel');
   const modeBtns = [...menu.querySelectorAll('[data-mode]')];
   function showMode() { modeBtns.forEach(b => { const on = b.dataset.mode === window.blixModePick; b.classList.toggle('yellow', on); b.classList.toggle('navy', !on); b.setAttribute('aria-pressed', on); }); }
   showMode();
-  mapsel.addEventListener('click', e => {
-    if (e.target.closest('[data-msback]')) { mapsel.classList.remove('on'); return; }
-    const b = e.target.closest('[data-map]'); if (!b) return;
-    try { const r = document.body.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch {} // aim works straight away in game
-    if (window.blixPickMap(b.dataset.map)) { mapsel.classList.remove('on'); go('loading'); }
-  });
   quit.addEventListener('click', () => quit.classList.remove('on'));
   window.blixShowMenu = () => go('main');
   if (window.blixAutoGo) { window.blixPickMap(window.blixAutoGo); go('loading'); } // came here from switching maps
