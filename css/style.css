@@ -155,6 +155,10 @@ canvas { display: block; }
 .cyan   { --t1: #3ed6ff; --t2: #13b9f3; --bev: #0a82c4; --ts: rgba(0,60,120,.5); }
 .green  { --t1: #78dc22; --t2: #55c00c; --bev: #378a06; --ts: rgba(20,70,0,.5); }
 .purple { --t1: #9446ff; --t2: #6f22ec; --bev: #4812aa; --ts: rgba(30,0,90,.55); }
+.navy   { --t1: #3a4bb8; --t2: #2a3896; --bev: #1a2466; --ts: rgba(0,0,40,.55); }
+.modebtn .mlbl { position: absolute; inset: 0 0 10px 0; display: grid; place-items: center; color: #fff; font-size: 44px; letter-spacing: .02em; text-shadow: 0 4px 0 var(--ts); }
+.modebtn.navy .mlbl { color: #b9c4ff; }
+.scr.enter .modebtn { animation: slideIn .55s cubic-bezier(.2,1.25,.35,1) both; animation-delay: calc(var(--i) * 65ms + 120ms); }
 .pink   { --t1: #ff449f; --t2: #f4137e; --bev: #b10954; --ts: rgba(100,0,40,.5); }
 .mbtn .icon { position: absolute; left: 0; top: 0; width: var(--iw); height: calc(100% - 10px); display: grid; place-items: center;
   border-right: 2px solid rgba(0,0,0,.09); box-shadow: 2px 0 0 rgba(255,255,255,.12); }
@@ -318,9 +322,5 @@ html.phone #nophone { display: grid; place-items: center; position: fixed; inset
   clip-path: polygon(6% 0, 100% 0, 94% 100%, 0 100%); box-shadow: inset 0 -2vh 0 rgba(0,0,0,.25); transition: transform .14s ease, filter .14s ease; }
 .ms-b.c { background: linear-gradient(#2fd4ff, #10a8f0); } .ms-b.l { background: linear-gradient(#ff7a2e, #e8261b); } .ms-b.d { background: linear-gradient(#3ee08a, #12a85a); }
 .ms-b:hover { transform: translateY(-1vh) scale(1.04); filter: brightness(1.1); } .ms-b:active { transform: scale(.98); }
-.ms-mode { display: flex; gap: 1.6vh; margin-top: -2vh; }
-.ms-m { border: 0; cursor: pointer; padding: 1.2vh 4.5vh; font: 4.6vh/1 'Russo One', sans-serif; color: #fff; background: #0b0b10; clip-path: polygon(8% 0, 100% 0, 92% 100%, 0 100%); opacity: .75; transition: background .15s, opacity .15s, transform .15s; }
-.ms-m:hover { opacity: 1; transform: translateY(-.4vh); }
-.ms-m.on { background: #ff2a9e; opacity: 1; }
 .ms-back { border: 0; cursor: pointer; padding: 1.4vh 4vh; font: 4vh/1 'Russo One', sans-serif; color: #fff; background: #0b0b10; clip-path: polygon(8% 0, 100% 0, 92% 100%, 0 100%); }
 .ms-back:hover { background: #ff2a9e; }

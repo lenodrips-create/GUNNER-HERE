@@ -96,6 +96,8 @@
     <div class="stage" style="width:1536px;height:1024px">
       <div class="logo" style="${pos(40, 50, 880, 372)}">${LOGO}</div>
       ${['loading', 'loadout', 'achievements', 'settings', 'quit'].map((g, i) => menuBtn(g, 197, [418, 527, 633, 739, 846][i], 511, 101, i, 'big')).join('')}
+      ${['3v3', '1v1'].map((m, i) => `<button class="btn modebtn navy" data-mode="${m}" style="${pos(732 + i * 168, 418, 152, 101)};--i:${i}" aria-label="${m} mode" aria-pressed="false">
+        <span class="face"><span class="slab"><span class="mlbl">${m.toUpperCase()}</span></span><span class="shine"></span></span></button>`).join('')}
     </div>`;
 
   // sub screens (design space 1672 x 941)
@@ -318,17 +320,17 @@
     if (cur) cur.scr.classList.remove('on'); cur = null;
   }
   menu.addEventListener('click', e => {
+    const m = e.target.closest('[data-mode]'); if (m) { window.blixModePick = m.dataset.mode; showMode(); return; } // 3v3 / 1v1, next to PLAY
     const t = e.target.closest('[data-go]'); if (!t) return;
-    if (t.dataset.go === 'loading' && !window.blixInGame) { mapsel.classList.add('on'); return; } // pick a map first
+    if (t.dataset.go === 'loading' && (!window.blixInGame || window.blixModePick !== window.blixMode)) { mapsel.classList.add('on'); return; } // pick a map first (also when switching mode mid-game)
     go(t.dataset.go);
   });
   const mapsel = document.getElementById('mapsel');
-  const modeBtns = [...mapsel.querySelectorAll('[data-mode]')];
-  const showMode = () => modeBtns.forEach(b => b.classList.toggle('on', b.dataset.mode === window.blixModePick));
+  const modeBtns = [...menu.querySelectorAll('[data-mode]')];
+  function showMode() { modeBtns.forEach(b => { const on = b.dataset.mode === window.blixModePick; b.classList.toggle('yellow', on); b.classList.toggle('navy', !on); b.setAttribute('aria-pressed', on); }); }
   showMode();
   mapsel.addEventListener('click', e => {
     if (e.target.closest('[data-msback]')) { mapsel.classList.remove('on'); return; }
-    const m = e.target.closest('[data-mode]'); if (m) { window.blixModePick = m.dataset.mode; showMode(); return; } // 3v3 / 1v1
     const b = e.target.closest('[data-map]'); if (!b) return;
     try { const r = document.body.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch {} // aim works straight away in game
     if (window.blixPickMap(b.dataset.map)) { mapsel.classList.remove('on'); go('loading'); }
