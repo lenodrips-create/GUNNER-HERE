@@ -209,7 +209,7 @@ document.addEventListener('pointerlockchange', () => {
 });
 document.addEventListener('mousemove', e => {
   if (!locked() && !(dragMode && dragging)) return;
-  if (!alive) return; // spectating: the camera follows a teammate
+  if (!alive || !window.blixReady) return; // spectating: the camera follows a teammate; still loading: nothing to aim yet
   const S = window.blixSettings, k = 0.0022 * S.sens / 1.5 * (W.scope && aimBlend > 0.5 ? camera.fov / 75 : 1); // scoped: finer aim
   if (e.movementX || e.movementY) lastLookT = nowS();
   camera.rotation.y -= e.movementX * k;
@@ -930,7 +930,7 @@ HUD = createHUD({ renderer, scene, map, box, cutY: INDOOR ? box.min.y + size.y *
 const me = { team: 'blue', isBot: false, name: 'You',
   get alive() { return alive; }, get eye() { return player.end.clone(); }, get pos() { return player.start; }, get speed() { return Math.hypot(velocity.x, velocity.z); } };
 const bots = createBots({
-  scene, box, octree: worldOctree, enemyGltf, armsGltf: gun2Gltf, floorPts, prepViewMat, GRAVITY, sound, player: me, okSpot, lavaAt, lavaBelow, indoor: INDOOR, dock: DOCK,
+  scene, box, octree: worldOctree, enemyGltf, armsGltf: gun2Gltf, floorPts, prepViewMat, GRAVITY, sound, player: me, okSpot, lavaAt, lavaBelow, indoor: INDOOR, dock: DOCK, teamSize: window.blixMode === '1v1' ? 1 : 3,
   onHitPlayer: (dmg, by) => { if (!alive || phase !== 'live') return; HUD.hurtFrom(() => by.pos); hurt(dmg, by); },
   onKill: (by, victim) => {
     HUD.feed(by ? by.name : '', by ? by.team : '', victim.name, victim.team);

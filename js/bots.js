@@ -10,7 +10,7 @@ const HEIGHT = 1.95, RADIUS = 0.4, HP = 100;
 const SHIRT = '#2cf51c', PANTS = '#8f8a8a'; // pistol sleeve green / pistol grey
 export const TEAM_COLOR = { blue: 0x16a8ff, red: 0xff2a4f };
 
-export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, sound, prepViewMat, GRAVITY, player, onKill, onHitPlayer, okSpot = null, lavaAt = null, lavaBelow = null, indoor = false, dock = false }) {
+export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, sound, prepViewMat, GRAVITY, player, onKill, onHitPlayer, okSpot = null, lavaAt = null, lavaBelow = null, indoor = false, dock = false, teamSize = 3 }) {
   // ---------- arms + pistol, baked from the gun model ----------
   const src = armsGltf.scene; src.updateMatrixWorld(true);
   let armL = null, armR = null, gunMat = null; const gunGeos = [];
@@ -295,8 +295,8 @@ export function createBots({ scene, box, octree, enemyGltf, armsGltf, floorPts, 
       get pos() { return this.cap.start; },
     };
   }
-  const blue = BLUE_NAMES.sort(() => Math.random() - 0.5).slice(0, 2).map(n => build('blue', n));
-  const red = RED_NAMES.sort(() => Math.random() - 0.5).slice(0, 3).map(n => build('red', n));
+  const blue = BLUE_NAMES.sort(() => Math.random() - 0.5).slice(0, teamSize - 1).map(n => build('blue', n)); // your teammates (none in 1v1)
+  const red = RED_NAMES.sort(() => Math.random() - 0.5).slice(0, teamSize).map(n => build('red', n));
   const list = [...blue, ...red];
   // flanking lanes: teammates approach from different sides
   const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };

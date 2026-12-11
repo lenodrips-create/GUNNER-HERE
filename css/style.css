@@ -318,5 +318,9 @@ html.phone #nophone { display: grid; place-items: center; position: fixed; inset
   clip-path: polygon(6% 0, 100% 0, 94% 100%, 0 100%); box-shadow: inset 0 -2vh 0 rgba(0,0,0,.25); transition: transform .14s ease, filter .14s ease; }
 .ms-b.c { background: linear-gradient(#2fd4ff, #10a8f0); } .ms-b.l { background: linear-gradient(#ff7a2e, #e8261b); } .ms-b.d { background: linear-gradient(#3ee08a, #12a85a); }
 .ms-b:hover { transform: translateY(-1vh) scale(1.04); filter: brightness(1.1); } .ms-b:active { transform: scale(.98); }
+.ms-mode { display: flex; gap: 1.6vh; margin-top: -2vh; }
+.ms-m { border: 0; cursor: pointer; padding: 1.2vh 4.5vh; font: 4.6vh/1 'Russo One', sans-serif; color: #fff; background: #0b0b10; clip-path: polygon(8% 0, 100% 0, 92% 100%, 0 100%); opacity: .75; transition: background .15s, opacity .15s, transform .15s; }
+.ms-m:hover { opacity: 1; transform: translateY(-.4vh); }
+.ms-m.on { background: #ff2a9e; opacity: 1; }
 .ms-back { border: 0; cursor: pointer; padding: 1.4vh 4vh; font: 4vh/1 'Russo One', sans-serif; color: #fff; background: #0b0b10; clip-path: polygon(8% 0, 100% 0, 92% 100%, 0 100%); }
 .ms-back:hover { background: #ff2a9e; }

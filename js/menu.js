@@ -323,8 +323,12 @@
     go(t.dataset.go);
   });
   const mapsel = document.getElementById('mapsel');
+  const modeBtns = [...mapsel.querySelectorAll('[data-mode]')];
+  const showMode = () => modeBtns.forEach(b => b.classList.toggle('on', b.dataset.mode === window.blixModePick));
+  showMode();
   mapsel.addEventListener('click', e => {
     if (e.target.closest('[data-msback]')) { mapsel.classList.remove('on'); return; }
+    const m = e.target.closest('[data-mode]'); if (m) { window.blixModePick = m.dataset.mode; showMode(); return; } // 3v3 / 1v1
     const b = e.target.closest('[data-map]'); if (!b) return;
     try { const r = document.body.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch {} // aim works straight away in game
     if (window.blixPickMap(b.dataset.map)) { mapsel.classList.remove('on'); go('loading'); }
